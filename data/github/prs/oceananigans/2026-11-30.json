@@ -1,0 +1,63 @@
+[
+  {
+    "additions": 42,
+    "author": {
+      "id": "MDQ6VXNlcjIwNjk1NzQw",
+      "is_bot": false,
+      "login": "taimoorsohail",
+      "name": "Taimoor Sohail"
+    },
+    "body": "## Problem\n\nWith a distributed architecture and no explicit `chunks`, `ZarrWriter` sets the chunk length along each axis to the GCD of the ranks' **local extents** (`distributed_gcd_chunks`). This is meant to keep every rank's slab chunk-aligned.\n\nFor a `Face` field in a `Bounded` direction, or across the fold of a tripolar grid, the last rank along that axis holds one extra point. The GCD then collapses to 1. For example, `v` on a 4320\u00d72160 tripolar grid split `Partition(2, 2)` has 1080 rows on the southern ranks and 1081 on the northern ones, and gcd(1080, 1081) = 1. Every row becomes its own chunk file: 2 \u00d7 2161 = 4,322 files per `v` slice per saved time. The writer prints a warning (\"would produce 2161 chunks/timestep \u2026 GCD-default\") but proceeds.\n\nIn a 1/12\u00b0 coupled run this produced about 56,000 files per `v` slice per yearly file. It exhausted a 1M-file project quota within about 100 model days and crashed the run on a write.\n\n## Fix\n\nUse the GCD of the global **offsets** at which ranks 2, 3, \u2026 start their slabs.\n\n- **Ranks never share a chunk.** Each rank's slab starts at a multiple of the chunk length and ends where the next rank's slab starts (or at the end of the array). So every chunk lies inside exactly one rank's slab.\n- **The last rank owns the final partial chunk.** For the example above this gives 1080-row chunks: the southern ranks write chunk 0, and the northern ranks write chunk 1 plus chunk 2, which holds only the fold row.\n- **Chunks are never smaller than before.** The old extent GCD divides every extent, so it divides every offset (a sum of extents). The new GCD is therefore always a multiple of the old one.\n\n## Test\n\nAdds a `Partition(y=2)` MPI case with a `Bounded` y direction and writes `v`. The `v` slabs are 4 and 5 points long, out of 9 in total. The test checks:\n\n- the default chunk shape is `(8, 4, 4, 1)`, where the old rule gave a y-chunk of 1;\n- the interior face values written by both ranks match `v = 1 + y`.\n\n## Verified on\n\nA 1/12\u00b0 tripolar `OceanSeaIceModel` run on 4 GPUs (`Partition(2, 2)`):\n\n- `v` slices are now stored as 6 chunk files per time, where the old rule gave 4,322;\n- values are continuous across the rank boundary, and the fold row is written;\n- the GCD warning no longer appears.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_0152rWCjnqmV34v6mkN9ZvS2\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-27T16:06:40Z",
+    "deletions": 6,
+    "labels": [],
+    "mergedAt": "2026-11-30T01:28:29Z",
+    "number": 6599,
+    "title": "ZarrWriter: base distributed default chunks on rank offsets, not local extents"
+  },
+  {
+    "additions": 54,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "## Summary\n\nSince #6450 and #6477, `EnergyConserving` Coriolis and the `VectorInvariant(vorticity_scheme=EnergyConserving())` vorticity term use the thickness-weighted Sadourny flux with q = f / h (or \u03b6 / h) on `PartialCellBottom` grids. That flux does no work for any \u0394z.\n\nThe same problem exists on z-star grids even without partial cells. There \u0394z = \u03c3 \u0394r varies horizontally wherever the free surface does, and the generic flux, which divides by the thickness-weighted face area, does net work. @navidcy suggested this extension in #6450.\n\nThis PR dispatches the existing flux on\n\n```julia\nconst LaterallyVarying\u0394zGrid = Union{PCBIBG, MutableGridOfSomeKind}\n```\n\ninstead of `PCBIBG`. No methods are added: the 4 existing `grid::PCBIBG` signatures are widened. On a mutable grid where \u03c3 = 1 everywhere, the two forms are identical up to round-off.\n\n## Test\n\n`test_coriolis_work_with_zstar` in `test/coriolis/schemes.jl` builds rectilinear and latitude-longitude z-star grids with some land and a random \u03b7, so \u03c3 ranges from 0.6 to 1.4. It checks the relative work \u03a3 V u\u00b7F / \u03a3 |V u\u00b7F|:\n\n| | before | after |\n|---|---|---|\n| `EnergyConserving` Coriolis, z-star, no land | 2.1e\u22123 | 1.6e\u221217 |\n| `EnergyConserving` Coriolis, z-star, `GridFittedBottom` | 4.4e\u22123 | 1.5e\u221217 |\n\nThe test also checks that the `VectorInvariant` vorticity term's work is at round-off, and that `EnstrophyConserving` still does work above 1e\u22123, so the check can detect a non-neutral flux.\n\nThe following tests pass:\n- On CPU: `coriolis/schemes`, `coriolis/coriolis`, `vertical_coordinate/zstar` and `hydrostatic_free_surface/models`.\n- On GPU: `coriolis/schemes`, 422 out of 422.\n\n## Note: active-weighted schemes\n\nWhile checking this I measured the work of every scheme at uniform \u0394z with land. `ActiveWeightedEnstrophyConserving` and `ActiveWeightedEnergyConserving` do net work (relative work about 3e\u22123 to 4.5e\u22123), even with only domain walls. They divide by the active-neighbour count at the velocity point, and that count differs between the u and v equations for the same u\u00b7v pair. This is inherent to the Jamart & Ozer correction, so this PR leaves those schemes unchanged.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 6,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-28T18:15:49Z",
+    "deletions": 12,
+    "labels": [],
+    "mergedAt": "2026-11-30T08:46:03Z",
+    "number": 6606,
+    "title": "Extend energy-conserving Coriolis and vorticity fluxes to z-star grids"
+  },
+  {
+    "additions": 14,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "`eltype(::Simulation)` currently falls back to `Any`. Downstream code that asks a simulation for its float type then defaults to `Float64`, even on a `Float32` grid. NumericalEarth hit this in NumericalEarth/NumericalEarth.jl#976: the default ocean specific humidity was built in `Float64` on a `Float32` grid, and the model failed to compile on Metal.\n\nThis PR adds\n\n```julia\nBase.eltype(sim::Simulation) = eltype(sim.model)\n```\n\nwhich forwards to the model, the same way `time(sim)` and `iteration(sim)` already do.\n\n**Test:** `test/simulation/simulation.jl` now checks that `eltype(simulation) == FT` for `Float32` and `Float64` grids.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-30T04:04:10Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "fef2c0",
+        "description": "",
+        "id": "MDU6TGFiZWwyNDc0NTk2NTM3",
+        "name": "user interface/experience \ud83d\udcbb"
+      }
+    ],
+    "mergedAt": "2026-11-30T21:03:25Z",
+    "number": 6620,
+    "title": "Add eltype for Simulation that forwards to the model"
+  }
+]

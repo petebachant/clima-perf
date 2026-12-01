@@ -1,0 +1,20 @@
+[
+  {
+    "additions": 47,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Open boundary schemes such as `TracerReservoir` store their exterior state in the halo. Halo fills leave that state alone; it is updated only by `initialize_boundary_conditions!` and `step_boundary_conditions!`. `SeaIceModel` never called `step_boundary_conditions!`, so a tracer reservoir on `h` or `\u2135` stayed at its initial value. With a time-dependent exterior state, such as a `FieldTimeSeries` from a parent model, inflowing ice never followed the exterior data.\n\nThis PR:\n- calls `step_boundary_conditions!` after the dynamic step, in the forward Euler step and in each `SplitRungeKutta3` substep;\n- initializes boundary conditions at iteration 0 and caches them before each forward Euler step, matching what Oceananigans' generic `time_step!` already does for `SplitRungeKutta3`.\n\n`test/test_open_boundary_reservoir.jl` checks, for both time steppers, that the inflow halo of a reservoir tracks a time-dependent exterior value and that ice enters the interior. The test fails on `main` and passes with this change, on CPU and GPU.\n\nCI passes on all groups.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-19T10:04:41Z",
+    "deletions": 2,
+    "labels": [],
+    "mergedAt": "2026-11-30T08:24:09Z",
+    "number": 222,
+    "title": "Step open-boundary exterior states with the sea ice clock"
+  }
+]
