@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 58,
+    "author": {
+      "id": "MDQ6VXNlcjg4NTUyNTg=",
+      "is_bot": false,
+      "login": "dennisYatunin",
+      "name": "Dennis Yatunin"
+    },
+    "body": "## Purpose\n\nThis PR defines the parameter structs of SurfaceFluxes with `ClimaParams.@params`, so that they hold their values in a type parameter and GPU kernels do not allocate any registers or parameter memory for them. CliMA/ClimaAtmos.jl#4984 measures the effect.\n\n## Disclosure\n\nThis PR and its description were mostly generated using Claude.\n\n## Content\n\n- `SurfaceFluxesParameters`, `RaupachRoughnessParams`, `BusingerParams`, `GryanikParams`, and `GrachevParams` are defined with `@params` instead of `Base.@kwdef`.\n- ClimaParams becomes a regular dependency, its compat is raised to 1.3.11, the first release with `@params`, and the constructors of `CreateParametersExt` move to `src/create_parameters.jl`.\n- The docstrings of these structs say that `@params` moves their field values into type parameters, and a `Base.show` method for their abstract types prints them as calls of their keyword constructors.\n- The version is bumped to 1.7.0 for a minor release.",
+    "changedFiles": 17,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-13T07:35:39Z",
+    "deletions": 41,
+    "labels": [
+      {
+        "color": "68d411",
+        "description": "",
+        "id": "LA_kwDOFxodxc8AAAACsi6kAQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-01T22:57:25Z",
+    "number": 275,
+    "title": "Replace kwdef with params macro from ClimaParams"
+  }
+]

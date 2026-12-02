@@ -1,0 +1,144 @@
+[
+  {
+    "additions": 40,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "GitHub's \"Cite this repository\" button currently offers the 2020 JOSS paper. This makes the overview paper the preferred citation instead, matching what the README and docs ask people to cite:\n\n> Wagner et al., \"High-level, efficient ocean modeling at all scales with Oceananigans\", arXiv:[2502.14148](https://doi.org/10.48550/arXiv.2502.14148) (submitted to JAMES)\n\nChanges to `CITATION.cff`:\n- `preferred-citation` is now the overview paper, with all 15 authors as listed on arXiv v4.\n- Every author has an ORCID. Most come from the ORCIDs recorded in Crossref for the team's JAMES/JOSS/JPO papers; Poulin's and Burns's come from their ORCID profiles.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-27T20:39:45Z",
+    "deletions": 21,
+    "labels": [],
+    "mergedAt": "2026-12-01T00:41:30Z",
+    "number": 6601,
+    "title": "Point CITATION.cff to the Oceananigans overview paper"
+  },
+  {
+    "additions": 1,
+    "author": {
+      "id": "MDQ6VXNlcjQwNDI0MDg3",
+      "is_bot": false,
+      "login": "sameeerkashyap",
+      "name": "Sameer Kashyap"
+    },
+    "body": "## Summary\n\nFix the GPU monitoring example so `run` is called at the Julia prompt.\n\n```diff\n- julia> ;\n- shell> run(`nvidia-smi`)\n+ julia> run(`nvidia-smi`)\n```\n\nFixes #5255.\n\n## Evidence\n\n- **Before:** The example switches to shell mode, then uses Julia syntax.\n- **After:** The example uses Julia syntax at the Julia prompt.\n- `git diff --check` passed. Docs build and NVIDIA command execution were not run.\n\nRan into this today and it has been open for a while so here's a fix ",
+    "changedFiles": 1,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM7oWOiQ",
+        "number": 5255,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/5255"
+      }
+    ],
+    "createdAt": "2026-11-30T18:20:19Z",
+    "deletions": 2,
+    "labels": [],
+    "mergedAt": "2026-12-01T01:17:18Z",
+    "number": 6626,
+    "title": "docs: fix nvidia-smi command example"
+  },
+  {
+    "additions": 337,
+    "author": {
+      "id": "MDQ6VXNlcjQ0ODY1Nzg=",
+      "is_bot": false,
+      "login": "briochemc",
+      "name": "Beno\u00eet Pasquier"
+    },
+    "body": "Foreword (by me, Benoit, the human): Made with Claude, but I checked all the changes and it all made some sense to me. This PR is not too big so I think it should be easy to review. Below is Claude's own description of the PR, but I have edited it to simplify it. \n\n## Motivation\n\nA `Relaxation` is currently stepped explicitly, so its rate is limited by the time step `\u0394t` (unstable if much larger than `1/\u0394t`). This PR allows for `Relaxation` to be time stepped implicitly, so the rate can be arbitrarily large. The motivating case is an ideal age tracer that is reset to zero in the surface layer on a time scale much shorter (e.g., seconds) than the time step (e.g., minutes):\n\n```julia\nreset = Relaxation(rate=1/\u03c4, mask=top_layer, time_discretization=IMEXTimeDiscretization())\nmodel = HydrostaticFreeSurfaceModel(grid; tracers=:age, forcing=(; age=(aging, reset)))\n```\n\nThis is the pointwise analogue of the implicit flux boundary conditions of #5631 and #5973 (see #5630) and reuses the same machinery.\n\n## What it does\n\nThe relaxation tendency `r \u03bc (\u03d5\u2605 \u2212 \u03d5)` (rate `r`, mask `\u03bc`, target `\u03d5\u2605`) is split into\n\n- an explicit source `r \u03bc \u03d5\u2605`, which stays in `G\u207f` like any other forcing, and\n- a linear coefficient `\u2212r \u03bc`, added to the diagonal of the vertical tridiagonal solver.\n\nWith no other terms, one step is\n\n```\n\u03d5\u207f\u207a\u00b9 = (\u03d5\u207f + \u0394t r \u03bc \u03d5\u2605) / (1 + \u0394t r \u03bc)\n```\n\nwhich is the unconditionally stable backward Euler scheme, and `\u03d5\u207f \u2192 \u03d5\u2605` as `r \u2192 \u221e`. The source is evaluated at the old time like any other forcing, so a time-varying target is treated explicitly.\n\nThe model builds the tridiagonal solver automatically when a forcing needs it, as it already does for implicit boundary fluxes. It works for any prognostic field stepped by that solver: tracers and velocities in both models, and the `e` and `\u03f5` tracers stepped by CATKE and TKE-dissipation.\n\n## Changes\n\n- `IMEXFluxTimeDiscretization` is renamed `IMEXTimeDiscretization`, since it now describes any term split into an explicit part and a linear implicit part, not only a flux. `IMEXFluxBoundaryCondition` keeps its name.\n- `Relaxation` gains a `time_discretization` keyword (and trailing type parameter). The default is `ExplicitTimeDiscretization()`, so existing behavior is unchanged.\n- `implicit_step!` takes `forcing` as a new trailing positional argument, after `density`. `Solvers.get_coefficient` for the vertically implicit solver takes `forcing` as a new trailing positional argument; one existing test that calls it directly is updated.\n- The CATKE and TKE-dissipation substeps now pass the advection scheme and advecting velocities of `e` and `\u03f5` to `implicit_step!`, so those tracers also get the implicit part of an `AdaptiveVerticallyImplicitDiscretization` vertical advection. The velocities come from `tracer_advecting_velocities`, as for other tracers, so they include the closure's auxiliary velocity, any advective forcing and any biogeochemical drift. That function is now declared in `TurbulenceClosures` and extended by `HydrostaticFreeSurfaceModel`.\n- The `show` method of `Relaxation` left-aligns its keys, like other types.\n- The coefficient is zero on peripheral nodes, so rows of immersed cells and of boundary faces stay identity rows.\n\n## Restrictions\n\n- The grid must be `Bounded` in `z`.\n- An IMEX `Relaxation` requires a constant `rate` (no `InflowOutflowRate`) and no `transform`; the constructor throws otherwise.\n- `time_discretization` accepts only `ExplicitTimeDiscretization()` or `IMEXTimeDiscretization()`. A `Relaxation` computes its own split, so `IMEXTimeDiscretization(implicit_coefficient)` is rejected.\n\n## Breaking change\n\n`IMEXFluxTimeDiscretization` has been exported since v0.117.2, and this PR renames it without a deprecation. The version is bumped to 0.119.0. A `Base.@deprecate_binding` could be added if reviewers want old scripts to keep working.\n\n## Tests\n\nNew `test/unit/implicit_relaxation.jl`:\n\n- the constructor rejects `VerticallyImplicitTimeDiscretization()` and `IMEXTimeDiscretization(1)`;\n- ideal age reset in the top layer with `rate \u00b7 \u0394t = 1000`, for AB2 and split RK3: the explicit version is not finite after 200 steps, the implicit version has interior age equal to model time and top-cell age equal to `1/rate`;\n- one backward Euler step toward a target matches the formula above, on a plain column and in the active cells of a `GridFittedBottom` column;\n- an implicit `u` sponge in `NonhydrostaticModel`;\n- implicit relaxation of `e` (CATKE) and of `e` and `\u03f5` (TKE-dissipation) toward a target;\n- `e` and `\u03f5` in a column, advected by a depth-varying `AdvectiveForcing`, match the fully explicit result when their vertical advection is almost fully implicit.\n\nRun locally on CPU only, all passing: the new file, `unit/implicit_boundary_fluxes`, `time_stepping/forcings`, `time_stepping/bulk_drag`, the ambiguity check of `unit/quality_assurance`, `unit/adaptive_implicit_vertical_advection`, `turbulence_closures/catke_penetrative_radiation` and `turbulence_closures/closures`. The code of the two new doctests was run as a script and matches the expected output.\n\nNot run locally: GPU, the doctest runner, the docs build and the rest of `unit/quality_assurance` (Aqua, ExplicitImports).\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n\n\n\n\n\n\n",
+    "changedFiles": 30,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-17T04:00:18Z",
+    "deletions": 99,
+    "labels": [
+      {
+        "color": "ff0000",
+        "description": "Because danger is the spice of life",
+        "id": "LA_kwDOCRy_aM7rBhJG",
+        "name": "experimental feature \ud83e\uddea"
+      },
+      {
+        "color": "60DE30",
+        "description": "Concerning a change which breaks the API",
+        "id": "LA_kwDOCRy_aM8AAAACPdqjGw",
+        "name": "breaking change :broken_heart:"
+      }
+    ],
+    "mergedAt": "2026-12-01T05:12:29Z",
+    "number": 6548,
+    "title": "Integrate Relaxation implicitly with IMEXTimeDiscretization"
+  },
+  {
+    "additions": 84,
+    "author": {
+      "id": "MDQ6VXNlcjk4MjQyNDQ=",
+      "is_bot": false,
+      "login": "Pangoraw",
+      "name": "Paul Berg"
+    },
+    "body": "",
+    "changedFiles": 11,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-30T18:14:45Z",
+    "deletions": 65,
+    "labels": [
+      {
+        "color": "027be0",
+        "description": "all day I dream about MLIR",
+        "id": "LA_kwDOCRy_aM8AAAACXryXMw",
+        "name": "reactant \u2207"
+      }
+    ],
+    "mergedAt": "2026-12-01T11:50:01Z",
+    "number": 6625,
+    "title": "Add Reactant shared compile options"
+  },
+  {
+    "additions": 4,
+    "author": {
+      "id": "MDQ6VXNlcjMzNTQ3Njk3",
+      "is_bot": false,
+      "login": "simone-silvestri",
+      "name": "Simone Silvestri"
+    },
+    "body": "In https://github.com/CLIMA/ClimaCoupler.jl we are having problems with the SplitExplicitFreeSurface adapt occupying 1.2kB of parameter space memory. This is because we are adapting also the weights, which do not need to be passed to the GPU (we pass them independently).\r\n\r\nActually, nothing needs to be passed, a part (maybe) the barotropic variables, so better be conservative and remove everything from the adapt\r\n\r\nLet's wait for this to be merged before tagging 0.119, so we can use this in ClimaCoupler\r\n\r\ncc @hgpeterson ",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-01T18:18:39Z",
+    "deletions": 4,
+    "labels": [],
+    "mergedAt": "2026-12-01T21:00:15Z",
+    "number": 6630,
+    "title": "Better Adapt for a `SplitExplicitFreeSurface`"
+  },
+  {
+    "additions": 749,
+    "author": {
+      "id": "MDQ6VXNlcjMzNTQ3Njk3",
+      "is_bot": false,
+      "login": "simone-silvestri",
+      "name": "Simone Silvestri"
+    },
+    "body": "this PR implements a correctly blended SSPRK3 implementation coupled to the discrete barotropic mode.\r\nIt is taken from #5812 but only implements the outer scheme in a correct fashion.\r\n\r\nI actually think this should be the default time stepping scheme of Oceananigans' hydrostatic model. I have measured the properties of this scheme and it is high order and extremely robust whereas the other RK3 might have energy injection due to resonance of the barotropic and baroclinic mode. I am writing the properties of the scheme up in a paper so we can link it to the scheme once it is out.",
+    "changedFiles": 30,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-09-29T15:19:11Z",
+    "deletions": 94,
+    "labels": [],
+    "mergedAt": "2026-12-01T21:00:53Z",
+    "number": 6111,
+    "title": "SSPRK3 implementation"
+  }
+]

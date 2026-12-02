@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 5,
+    "author": {
+      "id": "MDQ6VXNlcjUwNjI0NTIx",
+      "is_bot": false,
+      "login": "xkykai",
+      "name": "Xin Kai Lee"
+    },
+    "body": "`omip_simulation(configuration; prefetch = true)` passes NumericalEarth's `prefetch` to the JRA55 atmosphere, radiation and land, so the next window of forcing records loads on a background task while the model steps.\n\n- At one degree on one H100 a step takes 0.15 s, and each reload of 50 records blocks for 9\u201317 s every 98 steps. The mean step goes from 0.27 s to 0.18\u20130.20 s with `prefetch`: 54 to about 80 simulated years per day.\n- On a GPU, the forcing is only exact with CliMA/Oceananigans.jl#6505, with or without `prefetch`.\n- Known problem: on a GPU with `prefetch`, the forcing of the first window after construction is wrong for its last 40 or so steps. Later windows are exact.\n\n```julia\nsimulation = omip_simulation(OneDegree(); prefetch = true)\n```\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-25T19:26:45Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "009127",
+        "description": "It's supposed to be the fastest model ever",
+        "id": "LA_kwDOIOi2Ys8AAAABtL1pvw",
+        "name": "performance"
+      }
+    ],
+    "mergedAt": "2026-12-01T16:12:04Z",
+    "number": 814,
+    "title": "Add `prefetch` to `omip_simulation`"
+  }
+]

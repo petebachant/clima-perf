@@ -1,0 +1,38 @@
+[
+  {
+    "additions": 109,
+    "author": {
+      "id": "MDQ6VXNlcjIyMTYwMjU3",
+      "is_bot": false,
+      "login": "AlexisRenchon",
+      "name": "Alexandre Alexis Renchon"
+    },
+    "body": "Deploying #72 crashed the server during startup precompute: the AMIP atmos output also carries a **daily** `pr` file; `available_levels` advertises `:monthly` for daily-native data, but `aggregate_var` only implemented `:native/:seasonal/:annual` \u2192 `Unknown aggregation level: monthly` \u2192 `serve_apps.jl` aborted (and `Restart=no` left the app down).\n\nThree-part fix:\n\n1. **`aggregate_var` implements `:monthly` and `:daily`** ((year, month) and calendar-day bins, NaN-aware like the existing levels), with `aggregation_label` entries and regression tests asserting every advertised level aggregates without throwing.\n2. **Coupled precompute uses the component's own SimDir** (pruned to `1M`, read from `output_active`, i.e. what `discover_components` built and the UI serves) instead of re-scanning the raw component folder. This also stops the pre-existing `Time dimension is not in non-decreasing order` load failures from stale loose files, and makes precompute fingerprints identical to the runtime lookups in `events.jl` (they were computed from different file sets before).\n3. **Per-entry try/catch in precompute** \u2014 precompute is an optimization; a failing entry is warned and skipped, never fatal.\n\nValidation: full suite passes (125 tests, 8 new).\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 6,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-07-02T18:11:29Z",
+    "deletions": 11,
+    "labels": [],
+    "mergedAt": "2026-12-01T17:24:04Z",
+    "number": 73,
+    "title": "Fix server crash on sub-monthly diagnostics with registered obs"
+  },
+  {
+    "additions": 710,
+    "author": {
+      "id": "MDQ6VXNlcjIyMTYwMjU3",
+      "is_bot": false,
+      "login": "AlexisRenchon",
+      "name": "Alexandre Alexis Renchon"
+    },
+    "body": "## Variable menu\n- Lists variables by their NetCDF `long_name`, without the \", average within 1 Month\" suffix. Long names shared by several variables get the short name appended.\n- Colour-coded: **green** for 3D variables (`z` / `z_reference` dimension), **blue** for variables with an observational benchmark. A small key sits under the menu.\n- The short name is still the menu value and is still searchable. Long names are read from NetCDF headers only, memoized per file and mtime.\n- New `VarMenu` widget (`src/varmenu.jl`), built on the Choices.js assets Bonito already bundles.\n\n## Click-and-drag transect\n- Dragging on the main or bias map draws a line instead of rectangle-zooming. On release, the time series and vertical profile are replaced by a single transect figure:\n  - 3D variables: a heatmap with distance (km) on x, depth or height on y, coloured by value, with the height slider's level marked.\n  - 2D variables: the value against distance, with the observation overlaid when one is registered.\n- Follows the time slider, so \u25b6 animates it. Re-samples when the variable, reduction, period or aggregation changes.\n- A plain click on a map, or changing the time-series mode, returns to the point view.\n- Sampling is nearest-neighbour along the straight lon/lat segment, which is straight on the equirectangular maps (`src/transect.jl`).\n\n## Testing\n- New `test/test_transect.jl`: long-name cleaning, menu classes, distance and sampling, longitude wrap-around, and `transect_values` on 3D/4D vars with an unsorted `z`. Full suite passes (151/151).\n- Exercised server-side against the AMIP coupler output: land `tsoil`, land `gpp` with the CarbonTracker overlay, annual aggregation, and atmos `ta`. Sampled values match `ClimaAnalysis.slice` exactly.\n- Running live on the dashboard from this branch for manual checking.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 9,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-01T18:12:32Z",
+    "deletions": 27,
+    "labels": [],
+    "mergedAt": "2026-12-01T18:13:19Z",
+    "number": 75,
+    "title": "Variable menu by long name (colour-coded) + click-and-drag transect view"
+  }
+]

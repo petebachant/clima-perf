@@ -1,0 +1,20 @@
+[
+  {
+    "additions": 36,
+    "author": {
+      "id": "MDQ6VXNlcjg4NTUyNTg=",
+      "is_bot": false,
+      "login": "dennisYatunin",
+      "name": "Dennis Yatunin"
+    },
+    "body": "## Purpose\n\nIn a large caller, Julia's inliner can decline to inline `materialize(::LazyBroadcasted)`, which instantiates the whole broadcast. When the broadcast refers to values on the stack (e.g., static arrays), the call then moves them to the heap, so callers need call-site `@inline` annotations on `@. lazy(...)` expressions to avoid allocations. This PR marks the method `@inline`, which makes those annotations unnecessary.\n\n## Disclosure\n\nThis PR and its description were mostly generated using Claude.\n\n## Content\n\n- `Base.materialize(::LazyBroadcasted)` is `@inline`.\n- `code_lowered_single_expression` reads the globals of `Main` that Julia 1.12 and later lower names to, and returns the last call of the lowered code, since newer lowering can end by returning the assigned variable.\n- CI tests Julia 1.10 and 1.13 with the workflow versions of Thermodynamics.jl, and the minimum Julia version is 1.10, since Julia 1.9 no longer starts on the `ubuntu-latest` runners.\n- The version is 1.0.1.",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-30T02:37:21Z",
+    "deletions": 31,
+    "labels": [],
+    "mergedAt": "2026-12-01T23:47:23Z",
+    "number": 43,
+    "title": "Inline materialize of lazy broadcasts"
+  }
+]

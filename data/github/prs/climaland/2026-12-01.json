@@ -1,0 +1,83 @@
+[
+  {
+    "additions": 122,
+    "author": {
+      "id": "U_kgDOBdh4bA",
+      "is_bot": false,
+      "login": "ph-kev",
+      "name": "Kevin Phan "
+    },
+    "body": "This PR experiments with `ParallelTestRunner` to see if it can improve the run time of GHA CI and the GPU runtests build on Buildkite. In addition, the `-O0` optimization flag is removed for the docs build and slow tutorials start first to speed up the docs.\r\n\r\nI asked a LLM to write a majority of this code.\r\n\r\nI also asked a LLM to compare this against the `main` branch.\r\n\r\n| Job | `main` | This PR | Change |\r\n|---|---:|---:|---:|\r\n| 1.10, ubuntu, core | 35.9 | 19.9 | \u221216.0 |\r\n| 1.10, ubuntu, simulations | 22.7 | 20.5 | \u22122.2 |\r\n| 1.13, ubuntu, core | 21.2 | 18.3 | \u22122.9 |\r\n| 1.13, ubuntu, simulations | 20.0 | 13.1 | \u22126.9 |\r\n| 1.10, windows, core | 50.0 | 31.0 | \u221219.0 |\r\n| 1.10, windows, simulations | 18.6 | 18.8 | +0.2 |\r\n| 1.13, windows, core | 28.4 | 20.2 | \u22128.2 |\r\n| 1.13, windows, simulations | 22.3 | 26.2 | +3.9 |\r\n| docs | 55.0 | 50.3 | \u22124.7 |\r\n| Buildkite, GPU runtests | 59.5 | 30.4 | \u221229.1 |",
+    "changedFiles": 7,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-25T00:18:42Z",
+    "deletions": 205,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-01T18:38:05Z",
+    "number": 1986,
+    "title": "Use ParallelTestRunner and speed up docs build"
+  },
+  {
+    "additions": 316,
+    "author": {
+      "id": "MDQ6VXNlcjIyMTYwMjU3",
+      "is_bot": false,
+      "login": "AlexisRenchon",
+      "name": "Alexandre Alexis Renchon"
+    },
+    "body": "## Purpose\r\n\r\nAdd the `wtd` diagnostic and a water table leaderboard against Fan et al. (2017), and three fixes found during a global re-spin-up and a TOPMODEL sensitivity study (#1963):\r\n- TOPMODEL land points with f_max = 0;\r\n- `solve!` returning normally after a crash; [ removed from this PR as https://github.com/CliMA/ClimaLand.jl/pull/1980 addressed this]\r\n- `find_restart` picking the wrong checkpoint. [ removed from this PR]\r\n\r\nThe observations come from the new artifact `fan2017_water_table_depth_1degree` (CliMA/ClimaArtifacts#198) instead of a copy in the repository.\r\n\r\n## What this PR changes\r\n\r\n1. **Artifact.**\r\n   - `fan2017_water_table_depth_1degree` (88 kB) is added to `Artifacts.toml`, with the accessor `ClimaLand.Artifacts.fan2017_water_table_depth_path()`.\r\n   - Its variable `wtd_mean15` is the mean over each 1\u00b0 cell of min(WTD, 15 m).\r\n   - The 30 arc-second artifact (300 MB) is left out on purpose: ClimaLand's artifacts are not lazy, so everyone would download it on instantiate. Both are on the cluster in `Overrides.toml`.\r\n2. **`Runoff.get_water_table_depth(runoff, Y, p, depth)`.**\r\n   - For TOPMODEL it returns `max(depth - h\u2207, 0)`, with `h\u2207` the saturated height of liquid water. That is the depth TOPMODEL on main already uses for the subsurface runoff.\r\n   - It is lazy, like `get_soil_fsat`, and returns `nothing` for other runoff models.\r\n3. **Diagnostic `wtd`**, output by default with TOPMODEL runoff.\r\n4. **`compute_water_table_leaderboard`.**\r\n   - It is called by `make_leaderboard_plots` and runs whenever the simulation has `wtd`. The observations default to the artifact.\r\n   - It has four panels: map, bias, zonal mean, land area by depth.\r\n5. **Tests, docs and NEWS.** Tests for `get_water_table_depth` next to those of `get_soil_fsat`, and `wtd` added to the TOPMODEL runoff diagnostics test. Also the docs leaderboard section and a NEWS entry.\r\n6. **TOPMODEL: no f_max = 0 on land points outside the data's land mask.**\r\n   - `topmodel_fmax` set f_max = 0 wherever the TOPMODEL data's own land mask is 0. That mask differs from the model's at coasts, the data do not cover Antarctica, and some land boxes of the data have fmax = 0.\r\n   - On the 1\u00b0 grid that was 8,227 of 22,420 land points: 6,843 in Antarctica, 830 north of 60\u00b0N and 554 elsewhere, mostly on coasts.\r\n   - With f_max = 0 a saturated column has no saturation-excess runoff, so where rain minus evapotranspiration exceeds `R_sb` it fills without bound. In a 100-year global spin-up, the cell at 147\u00b0E 6\u00b0S filled at about 2 m of water per year and crashed the run after 91 years.\r\n   - These points now get 0.39, the mean fmax of the data over its land points (0.387). It is a constant: a mean over the simulation's field would also add up the points under the land mask, and change from one model to the next.\r\n   - Test: no f_max = 0 on the 1\u00b0 grid.\r\n7. **`solve!` rethrows the error of a crashed simulation** after logging it and closing the output writers.\r\n   - It used to return normally, so a crashed run exited 0: a spin-up script saved a NaN checkpoint and started its dependent job, and a long run would go on to its plots.\r\n   - In a calibration, ClimaCalibrate's `WorkerBackend` now counts a crashed member as failed (against its `failure_rate`), and the observation map already fills a member it cannot read with NaN.\r\n   - The crash test now checks both the log and the error.\r\n8. **ClimaUtilities \u2265 0.1.34, for `find_restart`.**\r\n   - Before CliMA/ClimaUtilities.jl#262, `detect_restart_file` sorted the restart files by the creation time of their bare names.\r\n   - Called from another directory, none of them existed there, every time was 0, and `find_restart` returned the last file by name: `day730` over `day3652`.\r\n   - A new test calls `find_restart` from another directory. All of the repository's manifests already have 0.1.35.\r\n\r\n## Relation to other issues and PRs\r\n\r\n- **CliMA/ClimaArtifacts#198** makes the artifact. The hash here is final unless that PR changes the file.\r\n- **#1963** summarizes the sensitivity study behind this PR. Its TOPMODEL physics changes (draft PRs #1957 and #1958) are not going ahead.\r\n\r\n## Checks\r\n\r\n- Pass locally on Julia 1.12.4:\r\n  - `test/standalone/Soil/runoff.jl` and `test/diagnostics/diagnostics_tests.jl`;\r\n  - `test/standalone/Soil/parameters.jl` (21/21, with the f_max test);\r\n  - `test/shared_utilities/simulations.jl` (20/20, with the crash and `find_restart` tests);\r\n  - `test/standalone/Bucket/restart.jl` (5/5).\r\n- The leaderboard runs on Julia 1.13 with the `.buildkite` environment, on synthetic `wtd` output. The artifact downloads from Box through `Artifacts.toml`.\r\n- The files pass JuliaFormatter 2.10.1.\r\n- The long run (label \"Run long runs\") draws the leaderboard with the real simulation.\r\n\r\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\r\n",
+    "changedFiles": 15,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-10T19:09:15Z",
+    "deletions": 5,
+    "labels": [
+      {
+        "color": "b60205",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAABqosfKw",
+        "name": "Run long runs"
+      },
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-01T21:37:59Z",
+    "number": 1961,
+    "title": "Water table diagnostic and leaderboard, TOPMODEL f_max fill"
+  },
+  {
+    "additions": 1,
+    "author": {
+      "id": "MDQ6VXNlcjY1OTc5MjA1",
+      "is_bot": false,
+      "login": "kmdeck",
+      "name": ""
+    },
+    "body": "<!--- THESE LINES ARE COMMENTED -->\n## Purpose \nthe function didnt return the var, so it errored later on.\n\n\n## To-do\n<!---  list of proposed tasks in the PR, move to \"Content\" on completion \n- Proposed task\n-->\n\n\n## Content\nMakes this plot\n<img width=\"4800\" height=\"1000\" alt=\"WaterTable_leaderboard\" src=\"https://github.com/user-attachments/assets/41396ca4-9e9c-443e-ac3e-5b4793f97e36\" />\nWe may wish to decrease the cap to e.g. 10 m, but I am not sure.\n\n<!---\nReview checklist\n\nI have:\n- followed the codebase contribution guide: https://clima.github.io/ClimateMachine.jl/latest/Contributing/\n- followed the style guide: https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/\n- followed the documentation policy: https://github.com/CliMA/policies/wiki/Documentation-Policy\n- checked that this PR does not duplicate an open PR.\n\nIn the Content, I have included \n- relevant unit tests, and integration tests, \n- appropriate docstrings on all functions, structs, and modules, and included relevant documentation.\n\n-->\n\n----\n- [ ] I have read and checked the items on the review checklist.\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-01T22:31:20Z",
+    "deletions": 0,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-01T23:30:09Z",
+    "number": 1993,
+    "title": "Fixes a bug with water table leaderboard that I introduced"
+  }
+]
