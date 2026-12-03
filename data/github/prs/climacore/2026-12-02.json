@@ -1,0 +1,52 @@
+[
+  {
+    "additions": 691,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Summary\n\nThis PR makes the DSS halo exchange cheaper and deterministic in distributed (MPI) runs, especially on GPUs:\n\n1. **One device sync before the sends.** `fill_send_buffer!` on CUDA no longer synchronizes the device, and ClimaCore adds no sync of its own: `ClimaComms.start` already calls `CUDA.device_synchronize()` before posting the sends. The multi-field `weighted_dss!(pairs...)` fills all send buffers before it starts any exchange, so the first `start` waits for all of them. This applies to `weighted_dss_start!`, the multi-field `weighted_dss!(pairs...)`, and `Topologies.dss!`.\n2. **One message per neighbor for several fields.** `Spaces.create_dss_buffer(field1, field2, ...)` returns a `Topologies.MultiDSSBuffer`. Its per-field `DSSBuffer`s share one send buffer, one receive buffer, and one `ClimaComms` graph context. `Spaces.weighted_dss!((field1, field2) => buffer)` then posts one message per neighboring process for all fields, where separate buffers post one per field. Each neighbor's segment holds the rows of the first field, then the second, and so on. A new `buf_offset` index gives the position of each row, so with one field the layout is unchanged.\n3. **Deterministic receive on CUDA.** `load_from_recv_buffer!` used `CUDA.@atomic` adds in arbitrary order, so a node that receives from several processes could differ between runs at roundoff level. It now uses a CSR map, built with the buffer, from each receiving perimeter node to its receive rows in ascending order. One thread per node and level adds them in that order. This is the order of the CPU loop, so the CUDA result matches the CPU result bitwise.\n\nResults stay bitwise identical to `main`. Existing API keeps working: `create_dss_buffer(field)`, `weighted_dss!(field, buffer)`, the three-phase form, the `Pair` form, and `FieldVector`s.\n\n### New API\n\n```julia\nbuffer = Spaces.create_dss_buffer(Y.c, Y.f)           # Topologies.MultiDSSBuffer\nSpaces.weighted_dss!((Y.c, Y.f) => buffer)            # one message per neighbor\nSpaces.weighted_dss!((Y.c, Y.f) => buffer, \u03d5 => \u03d5_buffer)   # pairs can be mixed\nSpaces.weighted_dss!(Y, buffer)                       # FieldVector, fields in propertynames order\n# three-phase form, to overlap with local work:\nSpaces.weighted_dss_start!((Y.c, Y.f), buffer)\nSpaces.weighted_dss_internal!((Y.c, Y.f), buffer)\nSpaces.weighted_dss_ghost!((Y.c, Y.f), buffer)\n```\n\nThe fields must share the communications context and neighboring processes (center and face spaces of one extruded space do) and the floating-point type. `weighted_dss!` throws an `ArgumentError` if a field does not match the element type of its buffer, or if buffers that share one exchange (the buffers of one `MultiDSSBuffer`) are passed as separate pairs, which would start one MPI request twice. `Spaces.create_dss_buffer(fv::FieldVector)` still returns a `NamedTuple` of per-field buffers, so callers that index it by name keep working.\n\n`DSSBuffer` has new fields (`buf_offset`, `recv_target_idx`, `recv_target_offset`, `recv_target_rows`) and one more type parameter. `recv_buf_idx` is now a host `Matrix{Int}`, since the device reduction uses the `recv_target_*` fields. `Topologies.compute_ghost_send_recv_idx` (internal) now returns host arrays.\n\n## Cost per multi-field DSS on CUDA + MPI\n\nFor N fields and K neighboring processes. Syncs are blocking device or stream synchronizations; messages are the `Isend`s per DSS (the same number of `Irecv`s is posted).\n\n| | before | after, separate buffers | after, `MultiDSSBuffer` |\n|---|---|---|---|\n| device syncs before the sends | 2N + 1 (N in `fill_send_buffer!`, 1 in `weighted_dss!`, N in `ClimaComms.start`) | N (in `ClimaComms.start`; only the first waits for work) | 1 (in `ClimaComms.start`) |\n| device syncs in total (with `ClimaComms.finish`) | 3N + 1 | 2N | 2 |\n| messages sent | N\u00b7K | N\u00b7K | K |\n| kernel launches | 9N | 9N | 9N |\n\nFor the ClimaAtmos state DSS (N = 2, about 10 per ARS343 timestep), this goes from 7 to 2 syncs and from 2K to K messages per DSS, so from about 70 to 20 syncs and from 20K to 10K messages per timestep. The single-field `weighted_dss!` goes from 4 to 2 syncs.\n\nThe receive kernel now runs one thread per receiving node and level instead of one per receive row and level, and has no atomics. Its launch count is unchanged.\n\n## Remaining syncs\n\nThe sync in `ClimaComms.finish` stays: kernels read the receive buffer after it. A stream-ordered alternative, such as an event recorded after `Waitall`, could replace it once ClimaComms exposes one.\n\n## Not changed\n\n- Kernel launches per field remain separate (3 per phase per field). Fusing the send-buffer fill or receive kernels across fields would need a kernel over heterogeneous element types. That is possible but would be a separate change.\n- `Topologies.fill_send_buffer!(topology, data, ghost_buffer::GhostBuffer)`, used only by the QuasiMonotone limiter, launches one broadcast copy per send element. A single gather would be easy: the send elements are `topology.send_elem_lidx`, so one broadcast from a view indexed by a device copy of that vector, along the `H` dimension of the parent array, replaces the loop. It is CPU-only in distributed runs today, so it is left as is.\n\n## Tests\n\n- New `test/Spaces/dss_multi_field.jl`. It uses extruded cubed-sphere center and face spaces with `(\u03c1, u\u2095::Covariant12Vector)`, `Covariant3Vector`, and a 2D scalar field, so rows have different widths and vectors are transformed. It checks:\n  - the combined buffer gives the same result as single-field DSS, bitwise, through the `Pair` form, buffer reuse, the three-phase form, mixed pairs, and a `FieldVector`, and allocates nothing on CPU;\n  - mismatched element types, and the buffers of one `MultiDSSBuffer` passed as separate pairs (on MPI), throw `ArgumentError`s;\n  - single- and multi-field `create_dss_buffer` are inferred;\n  - all fields share one graph context and send buffer, and on MPI the combined exchange has one send and one receive buffer per neighbor where separate buffers have 3\u00b7K;\n  - the receive CSR covers every row once, grouped by node and in ascending order, and `load_from_recv_buffer!` on the device equals the CPU loop on a host copy, bitwise and over repeated runs.\n- It runs serially from `test/Spaces/unit_dss.jl`, on 4 MPI ranks from `test/Spaces/distributed/ddss4.jl`, and on CUDA + MPI with 2, 3, and 4 ranks from `test/Spaces/distributed_cuda/ddss_ne32_cs.jl`. No CI config changes.\n- Checked locally on CPU (macOS, MPICH): `unit_dss.jl`, `unit_dss_exact.jl`, `unit_dss_reference.jl`, `unit_serial_cpu_dss.jl`, `unit_dss_transform.jl`, `unit_tendency_completion.jl`, `inference_dss.jl`, `aqua.jl`, and the MPI files `ddss2/3/4.jl`, `dtopo4.jl`, `ddg2.jl`. On 3 and 4 ranks, a separate script compared single-field, `Pair`, and combined DSS with `main` and found them bitwise identical. That script also counted messages per DSS on 4 ranks: 9 with separate buffers and 3 combined (K = 3).",
+    "changedFiles": 15,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-26T04:28:12Z",
+    "deletions": 124,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T07:23:28Z",
+    "number": 2736,
+    "title": "Cheaper, deterministic DSS communication for multi-GPU runs"
+  },
+  {
+    "additions": 125,
+    "author": {
+      "id": "U_kgDOChCSqA",
+      "is_bot": false,
+      "login": "imreddyTeja",
+      "name": "Teja Reddy"
+    },
+    "body": "Also updates deps. I made this a minor release because it introduces `MultiDSSBuffer`.\r\n\r\nTODO: Wait for Land and Coupler tests to finish. Verify atmos reproducibility failures\r\n<!-- Provide a clear description of the content -->\r\n\r\n- [x] Code follows the [style guidelines](https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/) OR N/A.\r\n- [x] Unit tests are included OR N/A.\r\n- [x] Code is exercised in an integration test OR N/A.\r\n- [x] Documentation has been added/updated OR N/A.\r\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T16:48:46Z",
+    "deletions": 141,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T21:44:01Z",
+    "number": 2744,
+    "title": "Bump minor version to v1.1.0"
+  }
+]

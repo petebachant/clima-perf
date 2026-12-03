@@ -1,0 +1,52 @@
+[
+  {
+    "additions": 91,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "This replaces the three CMIP longruns with two. Both use integrated land and concurrent stepping:\n\n| Buildkite job | Config | Atmosphere | Length |\n|---|---|---|---|\n| CMIP: Simple atmosphere | `cmip_simple_atmos.yml` (new) | ED-only, 0M, 30 levels, Float32, 300 s | 1825 days |\n| CMIP: Full atmosphere | `cmip_progedmf_1m.yml` (renamed from `cmip_progedmf_land.yml`) | prognostic EDMF, 1M (was 0M), 79 levels, Float32 (was Float64), 120 s | 186 days |\n\n`cmip_edonly_land.yml` and `cmip_edonly_bucket.yml` are removed.\n\nThe simple atmosphere setup starts from the analytic `DecayingProfile`, with no aerosols, fixed trace gases, and no gravity-wave drag. It gets about 10 SYPD on an A100. It needed a fix in CliMA/RRTMGP.jl#650 to allow for Float32 and fixed trace gases.\n\nThe full atmosphere setup is the same as before but with 1M microphysics, Float32 (matching the AMIP), and concurrent stepping. Coupling is every 120 s (was 360 s), and the ocean and sea ice take 600 s steps (were 360 s). It gets about 1 SYPD, which should be good enough for the nightly runs.\n\nNote: nightly and benchmark pipelines also use these configs.",
+    "changedFiles": 10,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T04:10:42Z",
+    "deletions": 139,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T17:58:53Z",
+    "number": 2250,
+    "title": "Update CMIP longruns"
+  },
+  {
+    "additions": 0,
+    "author": {
+      "id": "MDQ6VXNlcjExNTk4NDMz",
+      "is_bot": false,
+      "login": "szy21",
+      "name": "Zhaoyi Shen"
+    },
+    "body": "<!--- THESE LINES ARE COMMENTED -->\r\n## Purpose \r\n<!--- One sentence to describe the purpose of this PR, refer to any linked issues:\r\n#14 -- this will link to issue 14\r\nCloses #2 -- this will automatically close issue 2 on PR merge\r\n-->\r\nTo fix 0M instability.\r\n\r\n## To-do\r\n<!---  list of proposed tasks in the PR, move to \"Content\" on completion \r\n- Proposed task\r\n-->\r\n\r\n\r\n## Content\r\n<!---  specific tasks that are currently complete \r\n- Solution implemented\r\n-->\r\n\r\n\r\n<!---\r\nReview checklist\r\n\r\nI have:\r\n- followed the codebase contribution guide: https://clima.github.io/ClimateMachine.jl/latest/Contributing/\r\n- followed the style guide: https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/\r\n- followed the documentation policy: https://github.com/CliMA/policies/wiki/Documentation-Policy\r\n- checked that this PR does not duplicate an open PR.\r\n\r\nIn the Content, I have included \r\n- relevant unit tests, and integration tests, \r\n- appropriate docstrings on all functions, structs, and modules, and included relevant documentation.\r\n\r\n-->\r\n\r\n----\r\n- [ ] I have read and checked the items on the review checklist.\r\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T17:16:28Z",
+    "deletions": 2,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T21:25:31Z",
+    "number": 2251,
+    "title": "set update_constrain_state_every to stage in 0M"
+  }
+]

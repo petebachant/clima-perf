@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 9,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "`compute_interp_frac_\u03b7` falls back to \u03b7 = 0.5 when `col_mix \u2264 0` to avoid a `FT(1) / col_mix` overflow. This PR changes the bound to `floatmin(FT)` instead of `FT(0)` and removes the commented-out alternatives.\n\nThis is needed for Float32 runs in ClimaCoupler. There, the idealized ozone profile led to a value of about 1e-41, which is subnormal in Float32, and the column's fluxes came back `NaN`.\n\nBumps the version to 1.2.0, which also releases #637",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-01T20:04:16Z",
+    "deletions": 5,
+    "labels": [
+      {
+        "color": "012AD7",
+        "description": "Launch Buildkite run",
+        "id": "LA_kwDODGrFgs8AAAABcLc0wQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T00:41:27Z",
+    "number": 650,
+    "title": "(1.2.0) Fall back to \u03b7 = 0.5 when `col_mix` is subnormal"
+  }
+]

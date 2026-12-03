@@ -1,0 +1,177 @@
+[
+  {
+    "additions": 178,
+    "author": {
+      "id": "U_kgDOChCSqA",
+      "is_bot": false,
+      "login": "imreddyTeja",
+      "name": "Teja Reddy"
+    },
+    "body": "This allows downstream packages to run ClimaAtmos is their downstream tests without hard coding test group names.\r\n\r\nThis also removes the ClimaCore pin, so it will fail until the next patch.\r\n\r\nThis was almost entirely done by claude. I only made small modifications.\r\n\r\nExample use in ClimaCore [here](https://github.com/CliMA/ClimaCore.jl/pull/2733)\r\n\r\n\r\n## To-do\r\n\r\n-~~wait for tests to work in ClimaCore [here](https://github.com/CliMA/ClimaCore.jl/pull/2733)~~\r\n-~~ make a ClimaCore release because the pin is removed as well.~~\r\n\r\n\r\n## Content\r\n<!---  specific tasks that are currently complete \r\n- Solution implemented\r\n-->\r\n\r\n\r\n<!---\r\nReview checklist\r\n\r\nI have:\r\n- followed the codebase contribution guide: https://clima.github.io/ClimateMachine.jl/latest/Contributing/\r\n- followed the style guide: https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/\r\n- followed the documentation policy: https://github.com/CliMA/policies/wiki/Documentation-Policy\r\n- checked that this PR does not duplicate an open PR.\r\n\r\nIn the Content, I have included \r\n- relevant unit tests, and integration tests, \r\n- appropriate docstrings on all functions, structs, and modules, and included relevant documentation.\r\n\r\n-->\r\n\r\n----\r\n- [x] I have read and checked the items on the review checklist.\r\n",
+    "changedFiles": 10,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-25T21:57:38Z",
+    "deletions": 86,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T00:11:00Z",
+    "number": 5018,
+    "title": "Add reusable workflow for running test-groups"
+  },
+  {
+    "additions": 63,
+    "author": {
+      "id": "MDQ6VXNlcjE0MjkwNDQ1",
+      "is_bot": false,
+      "login": "sajjadazimi",
+      "name": "Sajjad Azimi"
+    },
+    "body": "## Why\n\nThe `(\u03c1e_tot, \u03c1)` block of the SGS mass-flux Jacobian is the derivative of the enthalpy flux through `h_tot` at fixed `\u03c1e_tot`. Its coefficient, `(-h_tot + \u2202p/\u2202\u03c1) / \u03c1 \u2248 1e5 J/kg`, is weighted by `dt\u03b3 \u00b7 a\u02b2/(1 - a\u02b2)` times the relative updraft velocity. With a large time step or an updraft area near `a_max`, that weight is of order one, and the block couples `\u03c1e_tot` to `\u03c1` strongly enough to change the effective `\u2202p/\u2202\u03c1` of the acoustic part of the linear solve by an order-one factor. The linear solve then no longer approximates the acoustic dynamics. The Newton update of `\u03c1` and `\u03c1e_tot` overshoots and the simulation breaks, as in AMIP runs at `dt = 180 s`.\n\nThe `(\u03c1q_tot, \u03c1)` block has the same structure and a much smaller coefficient, `q_tot / \u03c1`.\n\n## What\n\n- Neglect the `\u03c1`-dependence of the SGS mass flux in the Jacobian, as the diffusion Jacobian already does for its own fluxes. This removes the `(\u03c1e_tot, \u03c1)` and `(\u03c1q_tot, \u03c1)` blocks.\n- Stop allocating these blocks, which no process writes any more. `update_sgs_massflux_jacobian!` no longer takes `diffusion_flag`, which existed only to zero them.\n- Update comments and docstrings, including the scalar solve-order note.\n- Bump the ref counter to 485. The residual is unchanged, but with a fixed number of Newton iterations the outputs of `PrognosticEDMFX` jobs with `sgs_mass_flux` change.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 6,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-01T00:39:05Z",
+    "deletions": 93,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T01:33:30Z",
+    "number": 5026,
+    "title": "Drop the (\u03c1e_tot, \u03c1) and (\u03c1q_tot, \u03c1) Jacobian blocks"
+  },
+  {
+    "additions": 203,
+    "author": {
+      "id": "MDQ6VXNlcjE3MDc1NTQ1",
+      "is_bot": false,
+      "login": "costachris",
+      "name": "Costa Christopoulos "
+    },
+    "body": "## Summary\r\n`tas` was the temperature at the bottom cell center (~10\u201330 m). It is now the air temperature 2 m above the surface, reconstructed from the Monin-Obukhov profiles of the surface flux solve with `SurfaceFluxes.screen_level_values`, the same solve that gives the surface fluxes.\r\n\r\nWe can consider renaming `tas` to `t2m` or similar, which is more standard. \r\n\r\n## Changes\r\n- `surface_state_to_conditions` builds the SurfaceFluxes inputs once, solves for the fluxes, and calls `screen_level_values` on the result; the 2 m temperature is stored as `sfc_conditions.T_2m` and output as `tas`.\r\n- Heights are measured above the apparent sink for heat (`d + z0h`, as in the IFS), so roughness lengths larger than 2 m (tall canopies) are handled.\r\n- ExchangeCoefficients and prescribed fluxes (Bomex, DYCOMS, TRMM, etc.) define no profile: tas is the bottom cell center temperature.\r\n- Coupled runs (`flux_scheme === nothing`): the coupler writes `T_2m` (CliMA/ClimaCoupler.jl#2154). It is `NaN` until then, and `tas` falls back to the bottom cell center temperature, so the initial output and runs with an older coupler are unaffected.\r\n- SurfaceFluxes compat: `1.5`.\r\n- Tests of the profile shape (stability ordering, tall roughness) are in SurfaceFluxes (CliMA/SurfaceFluxes.jl#277).\r\n\r\nBefore/after in 3-day weatherbench run vs ERA5\r\n<img width=\"1800\" height=\"750\" alt=\"tas_land_diurnal_cycle\" src=\"https://github.com/user-attachments/assets/4c079be9-7186-40a1-a03c-b22119811571\" />\r\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-10-13T22:14:40Z",
+    "deletions": 15,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T05:40:16Z",
+    "number": 4896,
+    "title": "Add 2m temperature to diagnostics (tas)"
+  },
+  {
+    "additions": 140,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Purpose\n\n`args_integrator` registers `initialize_implicit_stage_problem!` as the `initialize_imp!` hook for every model. It acts on the stage only for `PrognosticEDMFX` (predictor and warm start) or with an active stage-weighted precipitation accumulator (1M/2M/2MP3, where it opens the stage that the next `cache!` samples). Because the hook is non-`nothing`, ClimaTimeSteppers' `solve_stage_implicit!` follows it with `dss!(U)`, `constrain_state!` (for `update_constrain_state_every = \"dss\"`), and `cache_imp!`, right after the pre-implicit DSS of the same state. For dry and 0M models, this is one redundant state DSS (`Y.c` and `Y.f`) per implicit stage: 3 of the 10 state DSS of an `ARS343` step, each a halo exchange in multi-GPU runs.\n\n## Content\n\n- `initialize_implicit_stage_hook(p)` returns `initialize_implicit_stage_problem!` for `PrognosticEDMFX` or when `has_precip_stage_accumulator(p)`, and `nothing` otherwise; `args_integrator` passes it as `initialize_imp!`.\n- With `initialize_imp! = nothing`, CTS calls `cache_imp!` before the Newton solve only from stage 2 on. All `ARS*`/`ARK*`/`IMKG*` tableaus have an explicit first stage. For `SSP222/322/332/433` (implicit first stage), stage 1 reuses the end-of-step `cache!` at the same state.\n- With `update_constrain_state_every = \"dss\"`, dry and 0M runs call `constrain_state!` once less per implicit stage. With `TracerNonnegativityElementConstraint`, which limits tracers element by element, the Newton solve then starts from the limited (discontinuous) state where the limiter acted, under `\"dss\"` or before an implicit first stage; the post-Newton DSS restores continuity. No config in `config/` uses either combination.\n- Perf: `perf/benchmark.jl` checks `initialize_imp!` allocations only when the hook is registered, and `perf/tabulate_perf_summary.jl` no longer lists it (the only `perf_summary` job, `bm_default`, is 0M).\n- Docstrings (`update_constrain_state_signal_handler`, `args_integrator`, new `initialize_implicit_stage_hook`) and `docs/src/implicit_solver.md` updated.\n- Tests (`test/prognostic_equations/implicit_stage_hook_tests.jl`): a 0M column registers `nothing`, a 1M column registers `initialize_implicit_stage_problem!`; 0M column runs with and without the hook are bitwise identical over 3 steps of `ARS343` and `SSP222`. The EDMFX implicit-stage test checks that the hook is registered.\n\nResults change at roundoff for dry and 0M jobs with horizontal DSS (a weighted DSS of a continuous field is the identity only to rounding): ref counter bumped to 487, NEWS entry added. Column runs, 1M/2M runs, and EDMFX runs are unchanged.\n\n- [x] Code follows the style guidelines OR N/A.\n- [x] Unit tests are included OR N/A.\n- [x] Code is exercised in an integration test OR N/A.\n- [x] Documentation has been added/updated OR N/A.\n\n",
+    "changedFiles": 10,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-26T04:42:40Z",
+    "deletions": 7,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T07:45:51Z",
+    "number": 5020,
+    "title": "Register `initialize_imp!` only where it acts on the stage"
+  },
+  {
+    "additions": 1641,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "### Purpose\n\nComplete the 1-moment implicit microphysics Jacobian by coupling condensate species to total water vapor, propagating updraft condensate updates consistently into grid-mean rows under `PrognosticEDMFX`, and forwarding `vapor_relaxation` into `microphysics_1m_implicit_params`.\n\nPreviously, `update_implicit_microphysics_jacobian!` only populated diagonal condensate entries and same-species `(\u03c1q_\u03bc, q_\u03bc\u02b2)` blocks, while omitting the `(\u00b7, q_tot)` and cross-species `(q_\u03bc, q_\u03bd)` vapor-saturation derivatives. Under strong snow sublimation/deposition or multi-species phase competition, an uncoupled diagonal `-\u03b3_\u03bc` attenuates snow sedimentation relative to `q_tot` (creating artificial `\u0394q_v \u2260 0` perturbations) and slows Newton convergence across competing cloud and precipitating species. Separately, `ClimaAtmosParameters` did not forward `vapor_relaxation` into `microphysics_1m_implicit_params`, leaving implicit 1M microphysics pinned to the default coupling mode regardless of model configuration.\n\n### Changes\n\n- **Forward `vapor_relaxation` into implicit 1M parameters** (`src/parameters/create_parameters.jl`): Thread `microphysics_model.processes.vapor_relaxation` into `microphysics_1m_implicit_params` so implicit 1M microphysics matches the configured explicit 1M coupling mode.\n- **Add 1M vapor-coupling and updraft-to-grid-mean Jacobian blocks** (`src/prognostic_equations/implicit/manual_sparse_jacobian.jl`):\n  - Allocate and populate updraft `(q_\u03bc\u02b2, q_tot\u02b2)` and cross-species `(q_\u03bc\u02b2, q_\u03bd\u02b2)` (`\u03bc \u2260 \u03bd`) diagonal blocks, lower-triangular `PrognosticEDMFX` `(\u03c1q_\u03bc, q_tot\u02b2)` and `(\u03c1q_\u03bc, q_\u03bd\u02b2)` blocks (`\u00b1dt\u03b3 \u03c1a\u02b2 (c_\u03bc\u02b2 - c_\u03bc\u2070)`), and grid-mean `(\u03c1q_\u03bc, \u03c1q_tot)` / `(\u03c1q_\u03bc, \u03c1q_\u03bd)` blocks.\n  - Gate grid-mean `\u03c1q_lcl`, `\u03c1q_icl`, and `\u03c1q_rai` vapor coupling on `not_quadrature(p.atmos.sgs_quadrature)` (keeping `\u03c1q_sno` active in all configurations) and zero all inactive blocks when implicit microphysics or individual processes are off.\n  - Unroll the `sgs\u02b2s.:(1)` update path and solver checks so `update_implicit_microphysics_jacobian!` and `invert_jacobian!` execute with zero CPU heap allocations after warmup.\n- **Add `_WaterCoupledSolve`** (`src/prognostic_equations/implicit/manual_sparse_jacobian.jl`): Implement a `MatrixFields.FieldMatrixSolverAlgorithm` (supporting both the cached `ClimaCore <= 1.0.8` and pooled `>= 1.0.9` solver APIs) that solves the coupled `(q_\u03bc\u02b2, q_tot\u02b2)` and `(\u03c1q_\u03bc, \u03c1, \u03c1q_tot)` water blocks via vapor elimination followed by defect correction, preserving exact sedimentation vapor invariance (`\u0394q_v = 0` when `b_t = \u03a3_\u03bc b_\u03bc`) while remaining block lower triangular with the updraft `mse` and `\u03c1a` solves.\n- **Tests and documentation** (`test/parameterized_tendencies/microphysics/implicit_microphysics_split.jl`, `docs/src/microphysics.md`, `NEWS.md`): Add unit tests covering `vapor_relaxation` forwarding, `_WaterCoupledSolve` exactness and sedimentation invariance in `Float32` and `Float64`, centred finite-difference parity of the new blocks, `not_quadrature` gating, and `0 B` CPU allocation checks for both Jacobian updates and linear solves.\n\n### Verification\n\n- CPU unit tests (`465/465` passing):\n  - `test/parameterized_tendencies/microphysics/implicit_microphysics_split.jl` (`188/188`, including `0 B` CPU allocations on `update_implicit_microphysics_jacobian!` and `invert_jacobian!`)\n  - `test/prognostic_equations/edmfx_implicit_stage_tests.jl` (`45/45`)\n  - `test/prognostic_equations/deferred_1m_tendency_tests.jl` (`19/19`)\n  - `test/parameter_tests.jl` (`213/213`)\n- GPU (`NVIDIA A100`, `h_elem = 16`, `z_elem = 79`, `Float32`, `CUDA.allowscalar(false)`, `LIMIT_MALLOC_HEAP_SIZE = 0 B`): `remaining_tendency!`, `initialize_implicit_stage_problem!`, `implicit_tendency!`, `Wfact!`, and `ldiv!` completed with `0` non-finite entries for both `use_sgs_quadrature = true` and `use_sgs_quadrature = false`.\n",
+    "changedFiles": 10,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-30T22:07:06Z",
+    "deletions": 467,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T16:33:55Z",
+    "number": 5024,
+    "title": "Add 1M implicit microphysics vapor-coupling Jacobian blocks and coupled water solve"
+  },
+  {
+    "additions": 13,
+    "author": {
+      "id": "U_kgDOBdh4bA",
+      "is_bot": false,
+      "login": "ph-kev",
+      "name": "Kevin Phan "
+    },
+    "body": "This PR adds a new option to cache or not cache the artifacts when making the cache for GHA CI. This is needed for use in ClimaLand. See https://github.com/CliMA/ClimaLand.jl/pull/1992",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-01T21:22:23Z",
+    "deletions": 2,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T19:36:50Z",
+    "number": 5029,
+    "title": "Add option to cache artifacts for GHA CI"
+  },
+  {
+    "additions": 25,
+    "author": {
+      "id": "MDQ6VXNlcjExOTY2OTY=",
+      "is_bot": false,
+      "login": "trontrytel",
+      "name": "Anna Jaruga"
+    },
+    "body": "And also add it to Beres test",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T21:32:08Z",
+    "deletions": 4,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T23:26:09Z",
+    "number": 5035,
+    "title": "Add forgotten freezing term to output diagnostics"
+  }
+]

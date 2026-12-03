@@ -1,0 +1,81 @@
+[
+  {
+    "additions": 25,
+    "author": {
+      "id": "MDQ6VXNlcjE2ODg4NjIz",
+      "is_bot": false,
+      "login": "jlk9",
+      "name": "Joseph Kump"
+    },
+    "body": "`IsopycnalSkewSymmetricDiffusivity` reads `\u03ba_skew` and `\u03ba_symmetric` at cell centers through `\u03ba\u1d9c\u1d9c\u1d9c`, which has methods for `Number`, `Nothing`, `Function` and `DiscreteDiffusionFunction` but not for `AbstractArray`, so a Field \u03ba throws a MethodError in \u03f5\u03baR\u2083\u2083. This adds the method next to the other array accessors at `(Center, Center, Center)`, and a test that a constant `CenterField \u03ba` reproduces the triad operator built with a Number \u03ba.\n\nPrevious versions of `IsopycnalSkewSymmetricDiffusivity` worked with `AbstractArray` parameters, so this restores older functionality.\n\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-21T15:44:12Z",
+    "deletions": 0,
+    "labels": [],
+    "mergedAt": "2026-12-02T06:00:24Z",
+    "number": 6560,
+    "title": "Add \u03ba\u1d9c\u1d9c\u1d9c for array-valued diffusivities"
+  },
+  {
+    "additions": 3,
+    "author": {
+      "id": "MDQ6VXNlcjc2NTc0MA==",
+      "is_bot": false,
+      "login": "giordano",
+      "name": "Mos\u00e8 Giordano"
+    },
+    "body": "Reduce compile time of `Field(::Scan)` by avoiding useless inference which is bound to eventually fail anyway.  With an inference barrier we stop it early.  This is more important with Julia v1.14 because inference would try to go even further than what it currently does with v1.13, just to fail still.\n\n> The location of a reduction depends on the values of `dims`, so the field built in `Field(scan::Scan)` cannot be inferred. Inference then followed `compute!(scan_field)` with abstract field types through the reduction machinery (`sum!`, `mapreducedim!`, `reduce_regions!`, `location`, `size`, ...), creating tens of thousands of abstract method instances that are never called: at run time `compute!` dispatches dynamically to concrete methods anyway. Julia 1.14 makes this worse, because with JuliaLowering `isregional(::Tuple)` infers as `Bool` rather than `Any` and inference goes further down multi-region paths.\n> \n> An inference barrier on the argument of `compute!` stops inference there. With the CPU CI flags (-O0, coverage, --check-bounds=yes) on Julia 1.14.0-beta2, compiling the reduction calls of\n> test/multi_region/reductions.jl takes 14.0 s instead of 43.9 s, the test file takes 64 s instead of 334 s, and 14 reduction-related test files take 435 s instead of 731 s. On Julia 1.13 (-O1) the same reduction calls compile in 17.5 s instead of 24.4 s.\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T11:58:11Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-02T13:36:05Z",
+    "number": 6639,
+    "title": "Stop inference at `compute!` in `Field(::Scan)`"
+  },
+  {
+    "additions": 2,
+    "author": {
+      "id": "MDQ6VXNlcjk4MjQyNDQ=",
+      "is_bot": false,
+      "login": "Pangoraw",
+      "name": "Paul Berg"
+    },
+    "body": "when testing AMD GPUs through MPI got the error that host_mapped_zeros was not implemented for AMDGPUs\n\nhttps://github.com/CliMA/Oceananigans.jl/blob/15a85842bf00bfc91340a990298a11d2781452c1/src/DistributedComputations/partition_assemble.jl#L18-L21\n\nThis is the equivalent of the following CUDA implementation:\n\nhttps://github.com/CliMA/Oceananigans.jl/blob/15a85842bf00bfc91340a990298a11d2781452c1/ext/OceananigansCUDAExt.jl#L89-L90",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T12:53:30Z",
+    "deletions": 0,
+    "labels": [
+      {
+        "color": "7407c6",
+        "description": "Our plan for total cluster domination",
+        "id": "MDU6TGFiZWwxODI2Mzk1NzA2",
+        "name": "distributed \ud83d\udd78\ufe0f"
+      }
+    ],
+    "mergedAt": "2026-12-02T14:37:59Z",
+    "number": 6640,
+    "title": "Add host_mapped_zeros on AMD GPUs"
+  },
+  {
+    "additions": 130,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "Motivated by NumericalEarth/Breeze.jl#1299: Breeze has its own SSP RK3 stepper with the same Shu-Osher coefficients and stage times as `SSPRungeKutta3TimeStepper`. This PR adds the few extension points Breeze needs to drop its copy and use this one.\n\n## Changes\n\n- `update_stage_state!(model, stage, callbacks)`: called at the end of each stage. Defaults to `update_state!(model, callbacks)`, so existing models are unchanged. Breeze will use it to run its cheaper between-radiation-solves update on stages 2 and 3.\n- `finalize_time_step!(model, \u0394t, callbacks)`: called once per step, after the last stage and the iteration update. Defaults to doing nothing. Breeze will use it for the operator-split microphysics update and its once-per-step closure prognostics.\n- New `rounding` field and keyword, default `nothing`. Oceananigans ignores it; a model's `ssp_substep!` can read it (Breeze's stochastic rounding).\n- Remove the `Nstages` field, which always equaled `length(coefficients)`. Code shared by both multi-stage steppers now calls `number_of_stages(timestepper)`; `SplitRungeKuttaTimeStepper` keeps its field, and `number_of_stages` returns it.\n\nA model plugs in by implementing `ssp_substep!` and `cache_current_fields!`, plus the two optional hooks.\n\n## Tests\n\nA new testset in `test/time_stepping/time_stepping.jl` defines a minimal `AbstractModel` for \u2202c/\u2202t = -\u03bbc that uses only this interface. It checks that the hooks are called in order, that `rounding` is stored, and that the step converges at third order. `time_stepping/time_stepping` and `lagrangian_particles/time_stepping` pass locally on CPU.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T01:54:10Z",
+    "deletions": 17,
+    "labels": [],
+    "mergedAt": "2026-12-02T17:09:54Z",
+    "number": 6634,
+    "title": "Generalize SSPRungeKutta3TimeStepper so external models (Breeze's AtmosphereModel) can use it"
+  }
+]

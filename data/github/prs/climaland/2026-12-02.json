@@ -1,0 +1,52 @@
+[
+  {
+    "additions": 144,
+    "author": {
+      "id": "MDQ6VXNlcjIyMTYwMjU3",
+      "is_bot": false,
+      "login": "AlexisRenchon",
+      "name": "Alexandre Alexis Renchon"
+    },
+    "body": "## Problem\n\nEvery run forced through `prescribed_forcing_era5`, `prescribed_forcing_crujra` or the perturbed ERA5 helpers uses a constant CO2 of 420 ppm. That includes the long runs, the calibration, the benchmarks and the tutorials. The weather follows the simulated dates, but CO2 does not. For example, the 19-year long run follows ERA5 from March 2000 to March 2019, while CO2 at Mauna Loa (de-seasonalized) rose from 369.2 to 410.7 ppm over that period. So the run starts with about 50 ppm too much CO2, and it cannot show how LAI, GPP, ER and the carbon pools respond to rising CO2. Its interannual variability and trends come from the weather alone.\n\nC3 GPP from ClimaLand's P-model (`compute_full_pmodel_outputs`, acclimated, no soil-moisture stress):\n\n| Leaf T, VPD | GPP at 420 / at 369.2 ppm | GPP at 410.7 / at 369.2 ppm | GPP at 420 / at 388.2 ppm | Elasticity (d ln GPP / d ln CO2) |\n|---|---|---|---|---|\n| 15 \u00b0C, 0.5 kPa | 1.053 | 1.045 | 1.031 | 0.41 |\n| 25 \u00b0C, 1 kPa | 1.095 | 1.079 | 1.055 | 0.72 |\n| 30 \u00b0C, 2 kPa | 1.144 | 1.120 | 1.082 | 1.06 |\n\nHow to read the columns:\n- **First column:** the error in March 2000.\n- **Second column:** the rise from 2000 to 2019 that a constant CO2 removes.\n- **Third column:** the error in the 2-year runs, whose mean CO2 over 2008\u20132011 is 388.2 ppm.\n- **Last column:** the model's CO2 sensitivity, which the 19-year run can now be used to evaluate.\n\nC4 GPP does not depend on CO2 in the P-model.\n\n## Change\n\n- New `prescribed_co2_mauna_loa(start_date, FT)`. It returns a CO2 mole fraction that varies in time and is the same everywhere.\n  - The values are NOAA's de-seasonalized monthly means at Mauna Loa, March 1958 \u2013 September 2024, read from the `co2_dataset` artifact that ClimaAtmos and ClimaCoupler already use, with the same hash, so nothing new is uploaded.\n  - Each monthly mean is placed on the 15th of its month and interpolated linearly. Outside the record, the first or last value is held (this matters only for CRU-JRA runs before 1958).\n  - The seasonal cycle is left out because Mauna Loa's cycle comes from Northern Hemisphere vegetation: applied everywhere, it would be out of phase in the Southern Hemisphere and too small at high northern latitudes.\n- It is the new default `c_co2` of `prescribed_forcing_era5`, `prescribed_forcing_crujra`, `prescribed_perturbed_temperature_era5` and `prescribed_perturbed_rh_era5`. Pass `c_co2 = TimeVaryingInput((t) -> 4.2e-4)` to keep 420 ppm.\n- `PrescribedAtmosphere` keeps its 420 ppm default, and FLUXNET site runs keep the site's own CO2.\n- Coupled runs are not affected: ClimaCoupler does not call these helpers and sets the land's CO2 from the atmosphere at every coupling step.\n\n## What should respond\n\n**All runs forced by these helpers:**\n- C3 GPP should be lower in the early years and rise through the run. C4 GPP does not change.\n- Stomatal conductance at the same light and VPD falls by 1\u20137 % from 369 to 411 ppm. Transpiration should therefore fall relative to GPP (higher water-use efficiency), leaving more soil water.\n\n**Prescribed-LAI long run:**\n- Ra rises less than GPP. Leaf maintenance respiration is the P-model's Rd, which changes by only \u22122 % to +1 % with CO2. Root and stem maintenance use fixed area indices. Only growth respiration scales with net photosynthesis.\n- Soil carbon is fixed in this configuration, so Rh does not respond.\n- NEE will therefore trend toward uptake with nowhere for the carbon to go. Its trend has no carbon-balance meaning in this run.\n\n**Prognostic-LAI long run:**\n- LAI should rise with potential GPP and water-use efficiency, most where water limits LAI.\n- The C4 share should fall. `open_canopy_c4_share` is an increasing logistic of the C4 advantage, (A0c4 \u2212 A0c3) / A0c3, and only A0c3 rises with CO2.\n- The tree share should shift toward trees. `climate_tree_share` increases with the tree LAI, which uses A0c3 and the CO2-dependent potential transpiration.\n- Carbon pools and ER should follow NPP with lags. The pools are set to equilibrium at the end of the first and second years, now at about 370 ppm instead of 420. After that:\n  - NPP rises with CO2, and the pool-based Ra rises with it.\n  - Wood, litter and soil carbon (with Rh) lag behind by their turnover times.\n  - The land should therefore take up carbon over the run (NEE trending negative).\n\n## Checking whether the CO2 sensitivity is too strong or too weak\n\nThe 19-year run's trends can now be compared region by region with trends based on observations:\n- **NEE:** the long-run leaderboard already compares NEE with CarbonTracker CT2022 (2002\u20132020). An atmospheric inversion carries the observed trend in land uptake, so the NEE trend of the prognostic-LAI run is a direct test.\n- **LAI:** compare with the MODIS LAI trend (greening). Part of the observed greening, for example cropland in China and India, comes from land use, which the model does not have.\n- **GPP:** the leaderboard's GOSIF GPP is SIF scaled by fixed GPP-to-SIF ratios. SIF follows light absorption and electron transport, so GOSIF likely misses part of the direct CO2 effect on GPP (less photorespiration per absorbed photon). Its trends are a weak test of our response, and the residual ER (CT2022 NEE + GOSIF GPP) inherits this.\n- **Not checkable:** the C3/C4 and tree/grass shares through time, since we have no maps of either that change over time.\n\n## Effect on CI and on the calibrated defaults\n\nAll runs forced by these helpers change: the long runs, the calibration, the benchmarks, the tutorials and the tests that use ERA5. The long-run leaderboard biases will shift, with lower C3 GPP, most in the first years of the 19-year run.\n\nThe calibrated P-model defaults, such as `pmodel_\u03b2_c3` and `pmodel_cstar`, were fit to GOSIF GPP at 420 ppm, about 30\u201350 ppm above the CO2 of the calibration years (2001\u20132011). Until the next calibration, which will now use the real CO2, the runs pair correct CO2 with parameters tuned at the wrong CO2, and part of the leaderboard shift comes from that mismatch.\n\n## Tests\n\n- `test/shared_utilities/drivers.jl` checks:\n  - the values on the 15th of each month,\n  - the linear interpolation between them,\n  - the held values outside the record,\n  - evaluation into a surface Field at an `ITime`, as a simulation does,\n  - that `prescribed_forcing_era5` uses it by default.\n- `test/shared_utilities/perturbed_drivers.jl` checks the default of the perturbed ERA5 helpers.\n\nBoth pass locally.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-30T18:12:20Z",
+    "deletions": 13,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T18:44:50Z",
+    "number": 1990,
+    "title": "Force ERA5 and CRU-JRA runs with Mauna Loa CO2 instead of 420 ppm"
+  },
+  {
+    "additions": 67,
+    "author": {
+      "id": "U_kgDOBdh4bA",
+      "is_bot": false,
+      "login": "ph-kev",
+      "name": "Kevin Phan "
+    },
+    "body": "Using `ClimaAtmos`'s [julia-depot-restore](https://github.com/CliMA/ClimaAtmos.jl/tree/main/.github/actions/julia-depot-restore) and [julia-depot-save](https://github.com/CliMA/ClimaAtmos.jl/tree/main/.github/actions/julia-depot-save), this PR changes the cache so that it is only made on the main branch of ClimaLand and PRs use these caches even if they may not necessarily be the exact cache that is needed.\n\nWe do not cache macOS runs since macOS runs are only on `main`. Furthermore, we do not cache artifacts as most of the cache size is from artifacts.\n\nFinally, this PR limits the simulation runs on GHA CI to just two workers since there is a possibility of running out of memory with three workers.\n\nTODO\n\n- [x] Merge https://github.com/CliMA/ClimaAtmos.jl/pull/5029 and remove temporary commit",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-01T21:22:39Z",
+    "deletions": 71,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-02T20:55:04Z",
+    "number": 1992,
+    "title": "Make cache only on main branch"
+  }
+]
