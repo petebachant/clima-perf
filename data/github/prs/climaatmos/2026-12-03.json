@@ -1,0 +1,33 @@
+[
+  {
+    "additions": 715,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "This PR reduces per-stage work around the horizontal DSS in the explicit tendency and hides the hyperdiffusion halo exchange behind the horizontal advection. The code changes are bitwise identical to main; the ClimaCore update changes results at roundoff.\n\nIt requires ClimaCore 1.1, whose multi-field DSS buffers (CliMA/ClimaCore.jl#2736, `Spaces.create_dss_buffer(field1, field2, ...)`) let several fields share one halo exchange, with one message per neighboring process. The state DSS, the hyperdiffusion Laplacians, and the horizontal-gradient invariants each use one such buffer.\n\n## Hyperdiffusion: one slab loop for all Laplacians\n\n- `prep_hyperdiffusion_tendency!` computes all Laplacians in one horizontal slab loop (`DataLayouts.foreach_slab`): `\u2207\u00b2u`, `\u2207\u00b2T`, `\u2207\u00b2\u03a6`, `\u2207\u00b2q_tot_eff`, `\u2207\u00b2tke`, the passive grid-scale tracers, and, for `PrognosticEDMFX`, the per-updraft `\u2207\u00b2u\u02b2s`, `\u2207\u00b2T\u02b2s`, `\u2207\u00b2q_tot_eff\u02b2s`, and passive SGS tracers. This replaces about 6 + 3n + (number of passive tracers) separate broadcasts. `prep_tracer_hyperdiffusion_tendency!` and `dss_hyperdiffusion_tendency_pairs` are removed.\n- The loop loads the pressure and density once per slab and evaluates the temperature and total-water reference profiles once for the grid mean and all updrafts.\n- The `NamedTuple` `p.hyperdiff.\u1d9c\u2207\u00b2` groups the Laplacian fields for the loop and for the DSS. Each field is also a cache entry under its existing name (`\u1d9c\u2207\u00b2u`, `\u1d9c\u2207\u00b2T`, \u2026), so the apply functions are unchanged. One `MultiDSSBuffer` (`hyperdiffusion_ghost_buffer`) serves all of them.\n- Laplacian fields exist only where they are written. `\u1d9c\u2207\u00b2specific_tracers` and `\u1d9c\u2207\u00b2sgs_tracer\u02b2s` hold passive tracers only, so the Laplacians of microphysics species are neither allocated nor exchanged, and dry runs carry no `\u2207\u00b2q_tot_eff`. The passive SGS tracers are DSSed with the other Laplacians.\n\n## Hyperdiffusion: overlapping the halo exchange with horizontal advection\n\n`hyperdiffusion_tendency!` is split into `start_hyperdiffusion_tendency!` (prep, then one `Spaces.weighted_dss_start!` for all Laplacians) and `finish_hyperdiffusion_tendency!` (`weighted_dss_internal!`, `weighted_dss_ghost!`, then the apply functions). `add_remaining_tendency!` runs `horizontal_advection_tendency!` between them. The horizontal advection reads only `Y` and precomputed quantities and writes only `Y\u209c` and `Y\u209c_lim`, and the tendencies accumulate in the same order as on main. `hyperdiffusion_tendency!` remains for callers that need no overlap, such as the tendency diagnostics.\n\nHow much of the exchange the advection hides depends on the MPI implementation: with CUDA-aware MPI, large messages may need `ClimaComms.progress` calls to advance while kernels run.\n\n## Horizontal-gradient invariants\n\nThe three element-filtered horizontal-gradient invariants of `set_covariance_cache_and_cloud_fraction!` (`|\u2207_h q_tot|\u00b2`, `|\u2207_h \u03b8_li|\u00b2`, and `\u2207_h \u03b8_li \u00b7 \u2207_h q_tot`) are DSSed in one `Spaces.weighted_dss!((\u1d9cinv_q, \u1d9cinv_\u03b8, \u1d9cinv_\u03b8q) => buffer)` call with one halo exchange (4 calls per ARS343 step). The single-field `hgrad_invariant!` and `hgrad_cross_invariant!` take their DSS buffer as an argument, and `\u1d9cscalar_dss_buffer` is removed from `p.scratch`.\n\n## State DSS\n\n`p.ghost_buffer` is one `MultiDSSBuffer` for `Y.c` and `Y.f` (`Spaces.create_dss_buffer(Y.c, Y.f)`), so each state DSS sends one message per neighboring process in place of two. `first_column_view` maps a `MultiDSSBuffer` to `nothing`, like a `DSSBuffer`.\n\n## Smaller per-step and memory savings\n\n- `Jacobian` allocates its two state-sized Krylov work vectors only with `krylov = true`, which `get_integrator` sets when the Newton method uses a Krylov method (`use_krylov_method`). This saves two state copies per GPU otherwise. Code that constructs a `Jacobian` directly for a Krylov method must pass `krylov = true`.\n- Only the root process reads `graceful_exit.dat` and broadcasts the answer (`maybe_graceful_exit`), so all ranks stop at the same step. `graceful_exit_callback` takes the communications context; single-process runs check after every step, and distributed runs check when the step count is a multiple of `CLIMAATMOS_GRACEFUL_EXIT_NSTEPS` (default 100), which the root process reads and broadcasts when the callback is built.\n\n## Reproducibility\n\nThe code changes of this PR are bitwise identical to main when both use the same ClimaCore: the state of `prognostic_edmfx_aquaplanet` after 1, 2, and 5 steps and of `prognostic_edmfx_dycoms_rf02_column` after 50 steps matches main on ARM.\n\n`ref_counter` increases to 489 because the Buildkite Manifest moves from ClimaCore 1.0.8 to 1.1.0, which changes the output at roundoff. On main, the DYCOMS RF02 column is bitwise identical through 5 steps with either ClimaCore version and differs after 50. The hyperdiffusion test compares every Laplacian of the fused loop bitwise against a separate broadcast and DSS.\n\nAn earlier version of this PR packed the Laplacians and the invariants into struct-valued fields with one DSS each. That version changed `\u2207\u00b2u` and `\u2207\u00b2u\u02b2` by roundoff on x86 with AVX2 and FMA, and it is replaced by the separate fields described above.\n\n## Not included\n\n- `QuasiMonotoneLimiter` bounds (`apply_sem_quasimonotone_limiter`, `elementwise_constraint`) run one halo exchange per tracer, but ClimaCore's distributed limiter path indexes the receive buffer from the host and runs on CPUs only, so it does not affect multi-GPU runs.\n\n## TODO\n\n- [ ] Measure multi-GPU timings.\n\nProduced with Gemini and Claude Code.\n\n\n",
+    "changedFiles": 24,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-25T23:12:56Z",
+    "deletions": 353,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      },
+      {
+        "color": "d4c5f9",
+        "description": "",
+        "id": "LA_kwDOFoZ0Vs8AAAABScbh1A",
+        "name": "Performance tests"
+      }
+    ],
+    "mergedAt": "2026-12-03T03:02:40Z",
+    "number": 5019,
+    "title": "Fuse hyperdiffusion Laplacian loops, overlap their DSS with horizontal advection, and batch invariant DSS"
+  }
+]

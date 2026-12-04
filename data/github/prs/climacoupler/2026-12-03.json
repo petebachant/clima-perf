@@ -1,0 +1,52 @@
+[
+  {
+    "additions": 119,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "On every coupling step (`SimCoordinator.step!`), `FieldExchanger._update_surface_fractions_from_land_fraction!` materializes two temporary `Field`s for the clamped ice and ocean area fractions and then evaluates `@assert minimum(ice_fraction .+ land_fraction .+ ocean_fraction) \u2248 FT(1)` and `maximum(...)` (as does `OceananigansSimulation`'s `align_surface_fractions!`). On multi-GPU MPI runs, those two assertions allocate two more temporary `Field`s and run two blocking global `MPI_Allreduce` reductions with device-to-host scalar readbacks on every coupling step.\n\n`Checkpointer.restore!` and `CacheIterator` skip `ClimaComms.AbstractGraphContext` objects only where a field is named `graph_context`, and they treat mutable scalar `Base.RefValue` cache entries as immutable values. `restart_cache = true` restarts therefore fail when a `Ref` flag has changed since initialization, as the ClimaAtmos staleness flags `p.scratch.sgs_moments_are_stale` and `implicit_1m_tendency_is_stale` do (ClimaAtmos v0.43).\n\n- `FieldExchanger._update_surface_fractions_from_land_fraction!` updates the ice and ocean area fractions in place in `cs.fields.scalar_temp2` and `cs.fields.scalar_temp3`. It and `ClimaCouplerCMIPExt`'s `align_surface_fractions!` assert that the area fractions sum to 1 at initialization only (`cs.step[] == 0`). This removes four temporary `Field` allocations and two global reductions from each coupling step; the area fractions are unchanged.\n- `Checkpointer.stop` and the no-op `restore!` skip `ClimaComms.AbstractGraphContext` by type, replacing the `:graph_context` name entries in the atmosphere ignore list and the bucket restore.\n- `Checkpointer.is_leaf` yields `Base.RefValue{<:Number}` entries as the `Ref`, and `restore!` sets them in place. `restore!` also accepts the bare value, so atmosphere cache checkpoints written before this change remain restorable.\n- Updates `NEWS.md` and the unit tests in `test/field_exchanger_tests.jl` and `test/checkpointer_tests.jl`.\n\nThe hourly subsampling of long-period land diagnostics that was part of an earlier version of this PR is removed; it will be proposed in ClimaLand's `common_diagnostics`.\n\nProduced with Gemini and Claude Code",
+    "changedFiles": 7,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-25T23:13:14Z",
+    "deletions": 25,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-03T18:58:39Z",
+    "number": 2246,
+    "title": "Avoid per-step fraction reductions and restore graph/Ref caches"
+  },
+  {
+    "additions": 11,
+    "author": {
+      "id": "U_kgDOBdh4bA",
+      "is_bot": false,
+      "login": "ph-kev",
+      "name": "Kevin Phan "
+    },
+    "body": "In https://github.com/CliMA/ClimaArtifacts/pull/206, the precipitation observation artifact was updated to v3.3. This PR updates Artifacts.toml to use the updated artifact and also fix typos in CalibrationTools.",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-03T18:56:34Z",
+    "deletions": 5,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-03T20:31:40Z",
+    "number": 2257,
+    "title": "Update precipitation observation artifact"
+  }
+]
