@@ -1,0 +1,70 @@
+[
+  {
+    "additions": 60,
+    "author": {
+      "id": "MDQ6VXNlcjIwNjk1NzQw",
+      "is_bot": false,
+      "login": "taimoorsohail",
+      "name": "Taimoor Sohail"
+    },
+    "body": "`ZarrWriter` already writes a single store from all MPI ranks, but it is only tested on a `RectilinearGrid` (and that test isn't in any CI job).\n\nThis PR:\n\n- adds `test/mpi/zarr_writer.jl`, run by the 4-rank `distributed` MPI group on CPU and GPU. It writes `u` and `c` from a `CenterFolded` and a `FaceFolded` `TripolarGrid`, partitioned `1\u00d74` and `2\u00d72` (x-only partitions aren't supported on a `TripolarGrid`). Rank 0 checks the store against the same fields set on a serial grid, so every rank's slab, including the fold rows, has to land in the right place, and checks that `FieldTimeSeries` reads it back on the global grid;\n- adds Zarr to `test/ProjectDistributed.toml`;\n- adds the existing mpiexec-driven `distributed/zarr_writer` test to the Distributed MPI job in `ci.yml`, so it runs at all.\n\nOpened as a draft to let CI show whether the tripolar cases pass as is. Fixes to the writer will follow here if they don't.\n\nMotivation: combined output from a distributed 1/12\u00b0 tripolar ocean\u2013sea-ice run (see #5516).\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_0152rWCizppPnhgSQwhhTgVy\n",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-20T00:26:55Z",
+    "deletions": 7,
+    "labels": [
+      {
+        "color": "22d123",
+        "description": "Select this label to run the Distributed Buildkite tests",
+        "id": "LA_kwDOCRy_aM8AAAACrtl4lA",
+        "name": "Launch Distributed Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-04T02:07:48Z",
+    "number": 6559,
+    "title": "Test ZarrWriter on a distributed TripolarGrid"
+  },
+  {
+    "additions": 549,
+    "author": {
+      "id": "MDQ6VXNlcjMzNTQ3Njk3",
+      "is_bot": false,
+      "login": "simone-silvestri",
+      "name": "Simone Silvestri"
+    },
+    "body": "Near boundaries, every reconstruction keeps its order. The stencil nodes without data are filled with ghosts that continue the data.\r\n\r\n![boundary treatment: main vs this PR](https://github.com/user-attachments/assets/2c9172cb-9c3f-4624-bec0-3c1980f9b32b)\r\n\r\n```mermaid\r\nflowchart LR\r\n  subgraph mainpath [\"main\"]\r\n    direction LR\r\n    a[\"biased_interpolate\"] --> b{\"stencil reaches an<br/>inactive cell?\"}\r\n    b -- no --> c[\"WENO7\"]\r\n    b -- yes --> d[\"buffer: WENO5\"] --> e[\"buffer: WENO3\"] --> f[\"buffer: Centered(2)\"]\r\n  end\r\n  subgraph prpath [\"this PR\"]\r\n    direction LR\r\n    g[\"biased_interpolate\"] --> h[\"stencil_values<br/>data mask + ghosts\"] --> i[\"WENO7\"]\r\n  end\r\n```\r\n\r\n### Ghosts\r\n\r\n![extrapolations](https://github.com/user-attachments/assets/a37775bf-8a5c-4df3-a198-1a9a95c170f0)\r\n\r\n| Nodes next to the face | Stencil |\r\n|---|---|\r\n| both have data | ghosts `g\u2096 = S\u2080 + k s` beyond the data |\r\n| one has data | every node takes that value |\r\n| none has data | unchanged, the flux is masked |\r\n\r\nA node has data when it is not an `inactive_node` at the location of the reconstructed field. Beyond an `Open` side, the first halo cell counts as data.\r\n\r\n![bottom extrapolation](https://github.com/user-attachments/assets/9cfa676f-6817-4dde-8240-6bacc2c7e377)\r\n\r\n### API\r\n\r\n```diff\r\n- WENO(order=7, buffer_scheme=DecreasingOrderAdvectionScheme(), minimum_buffer_upwind_order=3)\r\n+ WENO(order=7, extrapolation=MinmodExtrapolation())\r\n\r\n- UpwindBiased(order=3, buffer_scheme=DecreasingOrderAdvectionScheme(), minimum_buffer_upwind_order=1)\r\n+ UpwindBiased(order=3, extrapolation=MinmodExtrapolation())\r\n\r\n- Centered(order=4, buffer_scheme=DecreasingOrderAdvectionScheme())\r\n+ Centered(order=4, extrapolation=MinmodExtrapolation())\r\n\r\n- WENOVectorInvariant(minimum_buffer_upwind_order=1, multi_dimensional_stencil=false)\r\n+ WENOVectorInvariant(extrapolation=ContinuedExtrapolation())\r\n\r\n- VectorInvariant(multi_dimensional_stencil=false)\r\n+ VectorInvariant()\r\n```\r\n\r\nNew exports: `MinmodExtrapolation`, `VanLeerExtrapolation`, `LinearExtrapolation`, `ContinuedExtrapolation`, `BottomExtrapolation`.\r\n\r\n```julia\r\njulia> WENO()                                       # main\r\nWENO{3, Float64, Nothing}(order=5)\r\n\u251c\u2500\u2500 buffer_scheme: WENO{2, Float64, Nothing}(order=3)\r\n\u2502   \u2514\u2500\u2500 buffer_scheme: Centered(order=2)\r\n\u2514\u2500\u2500 advecting_velocity_scheme: Centered(order=2)\r\n\r\njulia> WENO()                                       # this PR\r\nWENO{3, Float64, Nothing}(order=5)\r\n\u251c\u2500\u2500 extrapolation: MinmodExtrapolation()\r\n\u2514\u2500\u2500 advecting_velocity_scheme: Centered(order=2)\r\n```\r\n\r\n### Validation\r\n\r\n| | main | this PR |\r\n|---|---|---|\r\n| overflow, largest dense-water fraction (overshoot above 1), `UpwindBiased(3)` / `WENOVectorInvariant` momentum | 2.98 / 2.14 | 1.84 / 1.63 |\r\n| dipole against an island, departure from mirror antisymmetry (WENO5 flux form) | 1e-2 \u2192 1 | 1e-9, constant |\r\n| standard benchmark, TITAN V, time per step | 47.97 ms | 47.70 ms |\r\n\r\n<details><summary>Overflow (partial cells, WENO7 tracers)</summary>\r\n\r\n![overflow](https://github.com/user-attachments/assets/8b738fd5-ff71-4a79-b0e6-1b4583ea7a1d)\r\n</details>\r\n\r\n<details><summary>Internal tide</summary>\r\n\r\n![internal tide](https://github.com/user-attachments/assets/f7523b08-e0f0-4601-adf4-aa197b58ca39)\r\n</details>\r\n\r\n<details><summary>Mirror symmetry of a dipole against an island</summary>\r\n\r\n![dipole](https://github.com/user-attachments/assets/34ace606-9b61-43a4-972d-a17fa4b46205)\r\n</details>\r\n\r\n<details><summary>Linear stability next to walls</summary>\r\n\r\n![linear stability](https://github.com/user-attachments/assets/86a757bc-5c36-4565-b491-b66fb6e71d52)\r\n</details>",
+    "changedFiles": 43,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-10-16T12:12:15Z",
+    "deletions": 1157,
+    "labels": [
+      {
+        "color": "6575E6",
+        "description": "runs preconfigured benchamarks and spits out timing",
+        "id": "LA_kwDOCRy_aM8AAAAB-rZ-Sg",
+        "name": "benchmark performance"
+      }
+    ],
+    "mergedAt": "2026-12-04T08:10:05Z",
+    "number": 6268,
+    "title": "(0.120) Rework Ocenanigans' boundary treatment for advection"
+  },
+  {
+    "additions": 4,
+    "author": {
+      "id": "MDQ6VXNlcjMzNTQ3Njk3",
+      "is_bot": false,
+      "login": "simone-silvestri",
+      "name": "Simone Silvestri"
+    },
+    "body": "For advection, we use the transport `A * w`. However, on main, only the `w` velocity is used to assess the cfl for the split. This creates problems when `A` varies notably between cells like in a cut-cell method, possibly underestimating the velocity that needs splitting.\n\nThis PR introduces a correct split for the `w` velocity that accounts for the variation in the areas.",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-01T09:00:23Z",
+    "deletions": 3,
+    "labels": [],
+    "mergedAt": "2026-12-04T10:40:54Z",
+    "number": 6629,
+    "title": "Correct velocity split in adaptive implicit vertical advection"
+  }
+]
