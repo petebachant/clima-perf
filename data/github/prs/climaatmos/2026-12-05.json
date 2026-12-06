@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 322,
+    "author": {
+      "id": "MDQ6VXNlcjIyMTYwMjU3",
+      "is_bot": false,
+      "login": "AlexisRenchon",
+      "name": "Alexandre Alexis Renchon"
+    },
+    "body": "Patch release v0.43.2.\n\n- Bump `Project.toml` version to 0.43.2\n- Update `.buildkite/Manifest-v1.13.toml`:\n  - SurfaceFluxes 1.6.0 \u2192 1.7.0 and Thermodynamics 1.3.0 \u2192 1.4.0 (parameter structs defined with `ClimaParams.@params`)\n  - CloudMicrophysics 0.51.0 \u2192 0.51.1 (bounds the 1M cloud ice terminal velocity)\n  - RRTMGP 1.1.2 \u2192 1.2.0\n  - ClimaParams 1.3.13 \u2192 1.3.14\n  - GPU stack: CUDA 6.4.1 \u2192 6.5.1, KernelAbstractions 0.9.48 \u2192 0.10.9, GPUArrays 11.5 \u2192 12.4, GPUCompiler 2.10 \u2192 2.26, LLVM 9.13 \u2192 10.8. This is the first atmos CI run on these versions.\n  - Flux, Zygote, Distributions, StaticArrays, and other minor/patch updates\n- Move the `main` NEWS entries under `0.43.2`\n- Increment the ref counter to 491 for CloudMicrophysics 0.51.1, which bounds the 1M cloud ice terminal velocity. The SurfaceFluxes, Thermodynamics, and ClimaParams releases do not change numerics, and the reproducibility jobs do not run RRTMGP.\n- Take the Buildkite fixes from #5037 (@imreddyTeja):\n  - `cloud_fraction_param_vec` is held as a `Tuple` in its `Val` type parameter, and its accessor returns an `SVector`. GPUCompiler's kernel naming calls `repr` on argument types in the world frozen right after CUDA.jl loads, so an `SArray` in a type parameter errors when CUDA.jl is loaded before ClimaAtmos.\n  - `perf/invalidations.jl` catches SnoopCompile's failure to build invalidation trees, which KernelAbstractions 0.10 triggers, and reports the total only.\n- Fix the `prognostic_edmfx_bomex_mlcloud_column` Buildkite job: Optimisers 0.4.13 (required by Flux 0.16.16) adds fields to `Restructure`, so JLD2 reads the one stored in the `cloud_fraction_nn` architecture file as a non-callable `ReconstructedStatic`. `build_mlcloud` reads only the stored network and rebuilds the restructure with `Flux.destructure`; the network outputs are bitwise identical to those of the stored restructure under Optimisers 0.4.11.\n\nNEWS fixes:\n- #5019 added its four entries (the fused hyperdiffusion Laplacians, the multi-field DSS buffers, the `Jacobian` `krylov` keyword, and the root-only graceful exit check) to the already released `0.43.1` section. They are moved to `0.43.2`.\n- #4978 (13 precomputed fields evaluated from `Y` in their readers) has no NEWS entry, and #5029 (CI artifact cache) needs none.\n\nThis is a patch release although `0.43.2` has a `\ud83d\udca5breaking` entry (`Jacobian(alg, Y, atmos)` allocates its Krylov work vectors only with `krylov = true`, and `graceful_exit_callback` takes the comms context as its second argument). This follows `0.43.1`, which also shipped a `\ud83d\udca5breaking` entry as a patch. ClimaCoupler calls neither `Jacobian` nor `graceful_exit_callback`, and reads none of the precomputed fields that #4978 removed.\n\nClimaCoupler manifest update that waits on this release: CliMA/ClimaCoupler.jl#2258\n\nLocal check: ClimaCoupler `slabplanet_default.yml` (1 day, CPU, Julia 1.13) (ClimaCoupler#2258 AMIP manifest) with this branch dev'ed in runs to completion with no NaNs. The relative conservation errors are 2.2e-5 for energy and 7.3e-7 for water, and the Makie 0.24.17 diagnostic and debug plots are produced.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-04T19:10:32Z",
+    "deletions": 203,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-05T09:30:36Z",
+    "number": 5040,
+    "title": "Release v0.43.2"
+  }
+]

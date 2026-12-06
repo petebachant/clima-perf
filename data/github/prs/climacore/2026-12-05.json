@@ -1,0 +1,77 @@
+[
+  {
+    "additions": 1,
+    "author": {
+      "id": "U_kgDOChCSqA",
+      "is_bot": false,
+      "login": "imreddyTeja",
+      "name": "Teja Reddy"
+    },
+    "body": "#2733 passed `julia-versions: \"1.13\"` to ClimaLand's `test-groups.yml`, which reads it with `fromJSON`. The string parses as the number `1.13` rather than a list, so the matrix fails to evaluate and the downstream ClimaLand jobs never run:\n\n> Error when evaluating 'strategy' for job 'test'. CliMA/ClimaLand.jl/.github/workflows/test-groups.yml@main (Line: 66, Col: 18): Unexpected value '1.13'\n\nThis marks every Downstream run as failed even though all the jobs that did run passed (e.g. https://github.com/CliMA/ClimaCore.jl/actions/runs/47417112631). This PR passes `'[\"1.13\"]'` instead.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_013hQP9oLP47jkWvHMzYECdq",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-04T23:02:42Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-05T00:50:57Z",
+    "number": 2748,
+    "title": "Fix downstream ClimaLand job: pass julia-versions as a JSON list"
+  },
+  {
+    "additions": 7,
+    "author": {
+      "id": "U_kgDOBdh4bA",
+      "is_bot": false,
+      "login": "ph-kev",
+      "name": "Kevin Phan "
+    },
+    "body": "This PR fixes the MPI hang on network file system for the `HDF5Writer`. In the original code, all the ranks call `isfile`. This result of the file not existing is stored in the node's cache. When HDF5 is called to create the file, rank 0 creates a file and the other ranks should see that the file exists. However, the cache is used and the ranks are told that the file does not exist. This causes a hang. To fix this, we only call `isfile` on the root process.",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-05T00:41:24Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-05T02:02:15Z",
+    "number": 2749,
+    "title": "Fix MPI hang on NFS for HDF5Writer"
+  },
+  {
+    "additions": 260,
+    "author": {
+      "id": "MDQ6VXNlcjg4NTUyNTg=",
+      "is_bot": false,
+      "login": "dennisYatunin",
+      "name": "Dennis Yatunin"
+    },
+    "body": "## Purpose\n\nThis PR raises the default number of waves of blocks in GPU kernel launches from 1 to 16. It adds a `maxwaves` keyword that sets this number for one loop, as `maxregs` sets the registers per thread of a loop's kernel. It also gives a slice a sub-block of 96 threads instead of 128 if 96 threads cover the slice in as many rounds. This holds for slices of 65 to 96 points, such as columns of 80 cell faces, and for slices of 129 to 192 points.\n\n## Disclosure\n\nThis PR and its description were mostly generated using Claude.\n\n## Content\n\n- `DataLayouts.foreach_slice` and its variants (`foreach_column`, `foreach_point`, `foreach_slab`, `foreach_level`) take a `maxwaves` keyword, `Val(:auto)` (the default) or `Val(n)` for at most `n` waves of blocks. A launch never has more blocks than the device's maximum grid size, however many waves are allowed.\n- The default wave limit is 16 instead of 1 (`CLIMA_CUDA_MAX_WAVES` still sets another number). If fewer waves give every slice its own sub-block, a launch uses only those. So a column loop with fewer columns than 16 waves of sub-blocks gets one sub-block per column, instead of blocks that loop over several columns.\n- The `op_broadcast_example0!` stencil benchmark is removed: 16 waves slow it down on P100s, and it does not reflect the loads of models such as the flagship AMIP.\n- A slice gets a sub-block of three warps instead of four if three warps cover it in as many rounds (65 to 96 points in one round, or 129 to 192 points in two). An idle fourth warp would hold registers and let fewer blocks reside on each multiprocessor (6 instead of 8 at 80 registers per thread). A sub-block of three warps is partitioned into warps. Its shuffle reductions and scans combine the results of the warps in four lanes, and its threads take their ranks in the block without a remainder.\n\n## Measurements\n\nThe flagship AMIP rows come from builds of climaatmos-end-to-end-performance, with the ClimaAtmos code of CliMA/ClimaAtmos.jl#5021. Each build times every kernel of the flagship AMIP benchmark of ClimaAtmos on an A100 in one job. The rows give device time per coupling step, summed over all kernels. Build [883](https://buildkite.com/clima/climaatmos-end-to-end-performance/builds/883) applied each wave limit to every loop:\n\n| Wave limit | 1 | 2 | 3 | 4 | 6 | 8 | 12 | 14 | 16 | 20 | 24 | 32 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n| ms per coupling step, build [883](https://buildkite.com/clima/climaatmos-end-to-end-performance/builds/883) | 179.9 | 176.5 | 176.3 | 176.8 | 173.3 | 172.2 | 172.0 | 169.9 | 169.1 | 170.0 | 171.3 | 170.7 |\n\n16 waves is the fastest limit. The hyperdiffusion preparation is 33% faster than with one wave, terminal velocities and the implicit microphysics Jacobian are 18% faster, and covariances are 8% faster. Each kernel that is slower loses at most 0.1 ms per coupling step.\n\nThe other changes of this PR, each compared against the same code without it:\n\n| Change | Benchmark | PR | Without the change | PR vs without | Build IDs |\n|---|---|---|---|---|---|\n| Sub-blocks of 96 threads for slices of 65 to 96 points | Flagship AMIP (A100), ms per coupling step | 169.7 ms | 188.1 ms | -9.8% | [882](https://buildkite.com/clima/climaatmos-end-to-end-performance/builds/882) |\n| Thread ranks of 96-thread sub-blocks without a remainder | Flagship AMIP (A100), ms per coupling step | 169.7 ms | 170.9 ms | -0.7% | [882](https://buildkite.com/clima/climaatmos-end-to-end-performance/builds/882) |\n| Sub-blocks of 96 threads for slices of 129 to 192 points | Block solve of the AMIP's Jacobian structure (A100), 150 levels | 57.7 ms | 62.7 ms | -7.9% | [834](https://buildkite.com/clima/climacore-end-to-end-performance/builds/834) |\n| Sub-blocks of 96 threads for slices of 129 to 192 points | Block solve of the AMIP's Jacobian structure (A100), 180 levels | 58.9 ms | 67.6 ms | -12.9% | [834](https://buildkite.com/clima/climacore-end-to-end-performance/builds/834) |\n\nBuild [882](https://buildkite.com/clima/climaatmos-end-to-end-performance/builds/882) ran this PR twice, interleaved with one run of each change removed, and the PR column averages its two runs. The 96-thread sub-blocks make column loops up to 22% faster, and the field matrix solve takes 35.9 ms instead of 43.6 ms. At 150 and 180 levels, the block solves have slices of 129 to 192 points.",
+    "changedFiles": 15,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-29T10:54:45Z",
+    "deletions": 138,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-05T03:44:40Z",
+    "number": 2738,
+    "title": "Increase the default wave limit and fit sub-blocks to slices"
+  }
+]

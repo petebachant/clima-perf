@@ -1,0 +1,77 @@
+[
+  {
+    "additions": 323,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "This PR changes the bias figures that `compute_leaderboard` makes (`bias_<group>_annual.png` and `bias_<group>_seasonal.png`), regroups their variables by theme, and adds three variables to them. It also restyles the RMSE figure (`bias_leaderboard.png`) and the pressure-level figures (`bias_pfull_levels.png` and `bias_pfull_lat.png`).\n\nHighlights:\n- Zonal mean panels next to spatial biases\n- New groupings (water, toa, surface_radiation, clear_sky, surface)\n- New comparisons (total column water, total cloud area fraction, ice-free SST)\n- Various aesthetic modifications. These could go in ClimaAnalysis instead if we want them in general.\n\nA comparison between the bias plots made by this PR and those from [AMIP build 355](https://buildkite.com/clima/climacoupler-amip/builds/355) is hosted [here](https://caltech.box.com/s/os5dpo3ndycbysdsy7kfb1i9bid55dsk). Numerical results are identical (apart from the fact that `main` now uses update precip data).\n\nPlots from and example CMIP run with this PR [here](https://buildkite.com/clima/climacoupler-longruns/builds/1222/list?sid=01a24224-8c48-4eab-a7e0-20266ecf7f4c&tab=artifacts) (as you can see, I have some work to do to tune the `simple_atmos` setup \ud83d\ude05).",
+    "changedFiles": 6,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-03T03:29:32Z",
+    "deletions": 129,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-05T06:23:20Z",
+    "number": 2256,
+    "title": "Update leaderboard plots"
+  },
+  {
+    "additions": 684,
+    "author": {
+      "id": "MDQ6VXNlcjIyMTYwMjU3",
+      "is_bot": false,
+      "login": "AlexisRenchon",
+      "name": "Alexandre Alexis Renchon"
+    },
+    "body": "The four manifests resolve to ClimaAtmos 0.43.2 (CliMA/ClimaAtmos.jl#5040, registered in JuliaRegistries/General#179104).\n\nCompat changes:\n- Relax the Makie pin from `0.24 - 0.24.15` (root, CMIP) and `=0.24.15` (AMIP, docs) to `0.24`. The pin from #2169 waited on MakieOrg/GeoMakie.jl#398, which GeoMakie 0.7.18 fixes.\n- Require GeoMakie 0.7.18 (root, CMIP), because GeoMakie 0.7.17 also allows Makie 0.24.16 and later.\n- Oceananigans 0.119 is not added: ClimaSeaIce 0.7.4 requires Oceananigans 0.118.\n\nAMIP (`Manifest.toml` and `Manifest-v1.13.toml`):\n- ClimaAtmos 0.43.0 -> 0.43.2\n- ClimaCore 1.0.9 -> 1.1.0\n- CloudMicrophysics 0.50.1 -> 0.51.1\n- SurfaceFluxes 1.6.0 -> 1.7.0\n- Thermodynamics 1.3.0 -> 1.4.0\n- RRTMGP 1.1.2 -> 1.2.0\n- Makie 0.24.15 -> 0.24.17, CairoMakie 0.15.15 -> 0.15.17\n- KernelAbstractions 0.10.8 -> 0.10.9, GPUCompiler 2.23.4 -> 2.26.0, LLVM 10.7.0 -> 10.8.2\n\nCMIP (`Manifest.toml` and `Manifest-v1.13.toml`):\n- ClimaAtmos 0.43.0 -> 0.43.2\n- ClimaCore 1.0.9 -> 1.1.0\n- CloudMicrophysics 0.50.1 -> 0.51.1\n- SurfaceFluxes 1.6.0 -> 1.7.0\n- Thermodynamics 1.3.0 -> 1.4.0\n- Oceananigans 0.118.2 -> 0.118.3\n- ConservativeRegridding 0.2.21 -> 0.2.23\n- Makie 0.24.15 -> 0.24.17, CairoMakie 0.15.15 -> 0.15.17\n- GPUCompiler 2.23.4 -> 2.26.0, LLVM 10.7.0 -> 10.8.3\n- Held back by Oceananigans / ClimaSeaIce: KernelAbstractions 0.9.48, CUDA 6.4.2, Oceananigans 0.118.3\n\nClimaLand stays at 1.16.0 (latest), and ClimaParams at 1.3.14. The `Manifest.toml` files were resolved with Julia 1.10.13, so their `julia_version` moves from 1.10.12 to 1.10.13. All ClimaCoupler extensions precompile in both environments with Julia 1.10 and 1.13.\n\nTest change (`experiments/test/restart_amip.jl`): the AMIP restart test ignores `:mask_lw`, `:mask_sw` and `:gpt_groups` in the atmos cache. On GPUs, RRTMGP 1.2 solves the g-points in groups and samples each McICA cloud mask into the group workspace, so the `undef` `cloud_state.mask_lw`/`mask_sw` are never written and differ between runs; in that workspace the shortwave optics of night columns are not recomputed and hold values from earlier solves, which a restart does not have. The radiative fluxes are still compared explicitly through the RRTMGP accessors. Buildkite build 9987 failed `GPU AMIP restarts (state and cache)` on `mask_lw` without this change; the RRTMGP 1.1.2 -> 1.2.0 update in the first commit had not run on Buildkite.\n\nLocal check: ClimaCoupler `slabplanet_default.yml` (1 day, CPU, Julia 1.13) with this branch's AMIP manifest and ClimaAtmos `release-0.43.2` dev'ed in runs to completion with no NaNs. The relative conservation errors are 2.2e-5 for energy and 7.3e-7 for water, and the Makie 0.24.17 diagnostic and debug plots are produced.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n\n",
+    "changedFiles": 9,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-04T19:10:48Z",
+    "deletions": 472,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-05T15:39:53Z",
+    "number": 2258,
+    "title": "Update AMIP/CMIP manifests and relax Makie compat"
+  },
+  {
+    "additions": 23,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "Moving away from ever using a linear free surface (even in `simple_ocean = true`, used in CI and software testing), as it can lead to some unphysical results.\n\nWe couldn't merge this before because it would run out of parameter memory on the P100's used for CI, but this has been fixed recently in Oceananigans. This PR therefore also updates Oceananigans to 0.119 (to get CliMA/Oceananigans.jl#6630), which required updating ClimaSeaIce to 0.7.5. I used the latest versions of Julia 1.10 and 1.13 to resolve the Manifests, so a few other small things changed.\n",
+    "changedFiles": 6,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-09-04T20:55:39Z",
+    "deletions": 22,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-05T17:52:16Z",
+    "number": 2102,
+    "title": "Always use zstar grid"
+  }
+]
