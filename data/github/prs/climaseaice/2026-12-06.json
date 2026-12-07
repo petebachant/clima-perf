@@ -1,0 +1,77 @@
+[
+  {
+    "additions": 2,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Closes #174.\n\nThe stable documentation link 404s because no stable docs have ever been deployed: `ClimaSeaIceDocumentation`'s `gh-pages` holds only `dev/` and `previews/`. TagBot pushes release tags with `GITHUB_TOKEN`, and GitHub does not start workflows for events made with that token, so the Documenter workflow has never run on a tag.\n\nThis gives TagBot an SSH deploy key (`ssh: ${{ secrets.TAGBOT_KEY }}`), as the TagBot and Documenter docs recommend. Tags pushed over SSH trigger the Documenter workflow, which deploys the tagged version and the `stable` link.\n\nThe `TAGBOT_KEY` secret and its matching write deploy key on this repository are already set up. The existing `DOCUMENTER_KEY` secret couldn't be reused: it matches the deploy key on `ClimaSeaIceDocumentation`, not the one on this repository.\n\nThis also bumps the version to 0.7.6. Registering 0.7.6 after this merges tests the fix: TagBot should tag `v0.7.6` over SSH, which should trigger a Documenter build that deploys `stable`. v0.7.5 won't be backfilled.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOJN11r88AAAABQQvC5Q",
+        "number": 174,
+        "repository": {
+          "id": "R_kgDOJN11rw",
+          "name": "ClimaSeaIce.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/ClimaSeaIce.jl/issues/174"
+      }
+    ],
+    "createdAt": "2026-12-06T01:44:45Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "0075ca",
+        "description": "Improvements or additions to documentation",
+        "id": "LA_kwDOJN11r88AAAABPEs0Pw",
+        "name": "\ud83d\udcdc documentation"
+      }
+    ],
+    "mergedAt": "2026-12-06T02:01:46Z",
+    "number": 230,
+    "title": "(0.7.6) Give TagBot a deploy key so release tags deploy stable docs"
+  },
+  {
+    "additions": 437,
+    "author": {
+      "id": "MDQ6VXNlcjE2ODg4NjIz",
+      "is_bot": false,
+      "login": "jlk9",
+      "name": "Joseph Kump"
+    },
+    "body": "Adds `examples/antarctic_slope_current_model.jl`, a coupled ocean\u2013sea ice version of the Antarctic Slope Current configuration of [Si, Stewart and Eisenman (2022)](https://doi.org/10.1175/JPO-D-21-0142.1), addressing #1.\n\nA reentrant channel runs over an idealized continental slope with four cross-shelf troughs. Easterly winds blow over full sea-ice cover, ice enters through a southern sponge, and temperature and salinity are restored in sponges at both boundaries. An Oceananigans `HydrostaticFreeSurfaceModel` and a ClimaSeaIce `SeaIceModel` (EVP rheology) are coupled by flux kernels written in the script.\n\nThe setup is coarser than the paper: about 8 km instead of 1 km, 20 levels, and 30 days instead of years. A 30-day run takes about 15 minutes on CPU. It produces a westward surface jet over the slope (zonal mean about \u22120.33 m/s) that meanders and sheds eddies, an eastward undercurrent along the slope at depth, and ice drifting west at about 0.2 m/s.\n\nAlso in this PR:\n- The example is added to the docs (`docs/make.jl`). This will lengthen the docs build, likely by 30\u201345 minutes on the CPU runner.\n- Si et al. (2022) is added to `docs/climaseaice.bib` and cited in the example.\n- `validation/ice_ocean_model/ice_ocean_model.jl` is unchanged from `main`.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2023-07-07T22:07:36Z",
+    "deletions": 2,
+    "labels": [],
+    "mergedAt": "2026-12-06T06:27:52Z",
+    "number": 8,
+    "title": "Antarctic slope current example"
+  },
+  {
+    "additions": 0,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Removes `.github/workflows/DocPreviewCleanup.yml`, which has never been able to work.\n\nThe workflow runs in ClimaSeaIce.jl and tries to push to `CliMA/ClimaSeaIceDocumentation`. Its `GITHUB_TOKEN` only has access to ClimaSeaIce.jl, so every run fails with \"Permission to CliMA/ClimaSeaIceDocumentation.git denied to github-actions[bot]\" (403). The run triggered by merging #8 failed this way. As a result, 120 previews have built up on the docs `gh-pages` branch.\n\nPreview cleanup moves to a weekly workflow in the docs repo itself: CliMA/ClimaSeaIceDocumentation#1. It follows the OceananigansDocumentation setup, and Oceananigans.jl has no preview cleanup workflow of its own either. That PR should be merged before or together with this one, so that previews are still being cleaned up.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-06T06:30:40Z",
+    "deletions": 29,
+    "labels": [],
+    "mergedAt": "2026-12-06T06:34:00Z",
+    "number": 233,
+    "title": "Remove the broken doc preview cleanup workflow"
+  }
+]

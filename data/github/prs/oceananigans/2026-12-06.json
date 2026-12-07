@@ -1,0 +1,38 @@
+[
+  {
+    "additions": 80,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Adds `@regional T` to `Oceananigans.Utils`. It defines `getregion` and `_getregion` for a container type `T` by passing each field, in `fieldnames(T)` order, through `getregion` (or `_getregion`) to `T`'s positional constructor. `@regional T{P...}` handles constructors that take leading type parameters the fields don't determine. Several types can go on one line, separated by commas: `@regional BoundaryCondition, XZReducedCondition{D}, DiscreteBoundaryFunction`.\n\nThe macro replaces:\n\n- the `getregionalproperties` + `@eval` loop over 16 types in `multi_region_models.jl`, and the `SplitExplicitFreeSurface{E}` pair\n- the loop over the five abstract-operation types\n- the hand-written pairs for `Scan`, `Averaging`, `NotImmersed`, `NotImmersedColumn`, `BoundaryCondition`, `XZReducedCondition{D}`, `ContinuousBoundaryFunction{X, Y, Z, I}` and `DiscreteBoundaryFunction`\n\nNet \u221212 lines in `src`. Downstream packages can use the macro too: Breeze carries a copy for its own multi-region containers and will switch to this one.\n\n**Behaviour change, small.** A few of the replaced methods passed some fields through without calling `getregion` on them: `Scan.scan!` and `Scan.dims`, `BoundaryCondition.classification`, and `ContinuousBoundaryFunction`'s function and field-dependency tuples. These now go through `getregion`, which returns anything non-regional unchanged. The macro reads fields with `getfield` where the old loop used `getproperty`; none of the converted types overrides `getproperty`.\n\n**Kept hand-written**, because they don't rebuild every field through the constructor:\n\n- `FieldBoundaryConditions`: leaves `immersed` and `kernels` un-split on purpose\n- `KernelFunctionOperation`: passes `eltype`\n- `Field` and `FunctionField`\n- `MultiRegionGrid` and the two connectivities\n\n**Tests.** Added a unit test for both forms, written as one comma-separated `@regional`, in `test/multi_region/unit.jl`. Passing locally on CPU: `unit/quality_assurance` (Aqua, ExplicitImports, no `Core.Box`) and `multi_region/{unit, reductions, yin_yang_reductions, yin_yang_models, advection_diffusion, tke_closures}`.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T22:20:43Z",
+    "deletions": 104,
+    "labels": [],
+    "mergedAt": "2026-12-06T01:39:26Z",
+    "number": 6645,
+    "title": "Generate getregion methods for container types with a @regional macro"
+  },
+  {
+    "additions": 23,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "Adds `cell_advection_timescale(::Simulation)` and `cell_diffusion_timescale(::Simulation)`, which forward to `simulation.model`, with a test.\n\nNumericalEarth/NumericalEarth.jl#998 needs the advective one. There, `cell_advection_timescale(::EarthSystemModel)` forwards to `model.ocean`, which is a `Simulation`, as suggested in review. NumericalEarth#998 will fail until this is merged and released.\n\nThe diffusive one is added for symmetry: `TimeStepWizard` with `diffusive_cfl` calls `cell_diffusion_timescale(model)` alongside `cell_advection_timescale(model)`. Without it, `cell_diffusion_timescale(simulation)` falls through to the untyped `cell_diffusion_timescale(model)` method and fails with `type Simulation has no field closure`.\n\nAlso tidies the imports in `test/simulation/simulation.jl` and extends `initialize!` and `finalize!` there by their qualified names instead of with `import`.\n\nContext: https://github.com/CliMA/Oceananigans.jl/discussions/6594#discussioncomment-20128922\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-04T06:30:25Z",
+    "deletions": 9,
+    "labels": [],
+    "mergedAt": "2026-12-06T03:10:42Z",
+    "number": 6656,
+    "title": "Add cell_advection_timescale(::Simulation) and cell_diffusion_timescale(::Simulation)"
+  }
+]
