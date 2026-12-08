@@ -23,10 +23,14 @@ from clima_repos import CLIMA_REPOS
 
 PINNED_COLORS = {
     "Oceananigans": "#1F77B4",  # blue
+    "ClimaOcean": "#AEC7E8",  # light blue, as it's built on Oceananigans
     "ClimaAtmos": "#EDB120",  # yellow
     "ClimaCore": "#D62728",  # red
     "ClimaLand": "#2CA02C",  # green
 }
+# Pinned after the other repos got their colors, so they keep their place
+# in the palette order rather than shifting every later repo's color
+LATE_PINS = {"ClimaOcean"}
 # Lumped-together remainder, e.g., "Other"
 OTHER_COLOR = "#a8a7a1"
 
@@ -43,7 +47,9 @@ _PALETTE = [
 ]
 _ASSIGNED = {
     name: _PALETTE[i % len(_PALETTE)]
-    for i, name in enumerate(n for n in CLIMA_REPOS if n not in PINNED_COLORS)
+    for i, name in enumerate(
+        n for n in CLIMA_REPOS if n not in PINNED_COLORS or n in LATE_PINS
+    )
 }
 
 

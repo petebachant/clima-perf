@@ -247,10 +247,11 @@ pipeline:
         Search GitHub code for each CliMA package's UUID in Project.toml
         files to find repos that depend on it directly, including ones that
         aren't registered packages. Keeps a first/last-seen log of hits plus
-        each repo's metadata and its owner's public profile, the name and
-        UUID each hit file declares for itself, and which repos are copies
-        of a CliMA package and whether they have commits of their own. Code
-        search is slow (10 requests a minute), so this runs weekly.
+        each repo's metadata and its owner's public profile (batched through
+        GraphQL), and which repos are copies of a CliMA package, from the
+        line each search hit matched, and whether they have commits of their
+        own. Code search is slow (10 requests a minute), so this runs
+        weekly.
       kind: python-script
       script_path: scripts/fetch-code-dependents.py
       environment: clima-data
@@ -871,8 +872,8 @@ datasets:
       Weekly code-search log of Project.toml files outside the CliMA org
       that list a CliMA package by UUID, with first/last-seen dates, plus
       each repo's metadata and its owner's public profile (no names or
-      emails), the name and UUID each file declares for its own project,
-      and which repos are copies of a CliMA package.
+      emails), whether each file declares the package's UUID as its own
+      project's, and which repos are copies of a CliMA package.
     stage: fetch-code-dependents
   - path: data/openalex-overrides.csv
     title: OpenAlex ID overrides

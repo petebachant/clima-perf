@@ -13,11 +13,11 @@ changes, which the first/last-seen log absorbs.
 
 Data layout (everything under ``data/github-code-dependents/``)::
 
-    hits.jsonl    # clima_package, repo, path, first_seen_at, last_seen_at
+    hits.jsonl    # clima_package, repo, path, first_seen_at, last_seen_at,
+                  # declares_uuid
     added.jsonl   # clima_package, repo, path, added_at, added_sha
     repos.jsonl   # metadata for every repo with a hit, refreshed each run
     owners.jsonl  # public profile fields for each repo owner, refreshed
-    projects.jsonl  # each hit file's own name and uuid, fetched once
     copies.jsonl  # repos holding a copy of a CliMA package, refreshed
 
 ``first_seen_at`` is when this pipeline first found the hit, not when the
@@ -33,13 +33,17 @@ aren't dated.
 A repo can also be a copy of a CliMA package rather than a user of it, e.g.,
 someone's ClimaAtmos.jl that isn't a GitHub fork, so code search finds it. Its
 Project.toml files list everything the package does, which would make it look
-like a user of each. ``projects.jsonl`` keeps the ``name`` and ``uuid`` a hit
-file declares for its own project, and a repo with a file that declares a
-CliMA package's UUID goes in ``copies.jsonl`` with ``own_commit_at``, its
-newest commit dated more than a day after the repo was created on GitHub.
-Copied history keeps its original dates, so a copy with no such commit has no
-changes of its own. Both skip CliMA members and affiliated orgs, like the
-dating.
+like a user of each. A hit's ``declares_uuid`` says whether the file declares
+the package's UUID as its own project's (``uuid = "..."``) rather than
+listing it as a dependency (``Name = "..."``), read from the line code search
+matched, so it costs no extra requests. A repo with such a file goes in
+``copies.jsonl`` with ``own_commit_at``, its newest commit dated more than a
+day after the repo was created on GitHub. Copied history keeps its original
+dates, so a copy with no such commit has no changes of its own. CliMA
+members and affiliated orgs are skipped, like the dating.
+
+Repo metadata and owner profiles come from GitHub's GraphQL API in batches,
+so refreshing a few hundred of each costs a handful of requests.
 """
 
 from __future__ import annotations
@@ -47,10 +51,10 @@ from __future__ import annotations
 import base64
 import csv
 import json
+import re
 import subprocess
 import sys
 import time
-import tomllib
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -70,6 +74,8 @@ SEARCH_INTERVAL_S = 6.5
 MAX_PAGES = 10  # 100 results a page; search stops at 1,000
 # Dating stops, to resume next run, when the core API budget gets this low
 MIN_CORE_REMAINING = 300
+# Repos or owners per GraphQL request
+GRAPHQL_BATCH = 50
 
 REPO_FIELDS = [
     "full_name",
@@ -116,6 +122,9 @@ def search(query: str) -> list[dict]:
                     "-X",
                     "GET",
                     "search/code",
+                    # Each item then carries the text around its match
+                    "-H",
+                    "Accept: application/vnd.github.text-match+json",
                     "-f",
                     f"q={query}",
                     "-f",
@@ -182,67 +191,172 @@ def date_added(repo: str, path: str, uuid: str) -> dict | None:
     return {"added_sha": commits[lo][0], "added_at": commits[lo][1]}
 
 
-def own_project(repo: str, path: str) -> dict:
-    """The ``name`` and ``uuid`` a Project.toml declares for itself."""
-    res = gh_api(f"repos/{repo}/contents/{quote(path)}")
-    text = base64.b64decode(res.get("content", "")).decode(errors="replace")
-    try:
-        doc = tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
-        doc = {}
-    return {"name": doc.get("name"), "uuid": doc.get("uuid")}
+def declares_uuid(item: dict, uuid: str) -> bool | None:
+    """Whether a search hit's file declares ``uuid`` as its own project's,
+    from the text around the match; None if the hit has no text."""
+    fragments = [m.get("fragment", "") for m in item.get("text_matches", [])]
+    if not fragments:
+        return None
+    own = re.compile(rf'^\s*uuid\s*=\s*"{re.escape(uuid)}"', re.MULTILINE)
+    return any(own.search(f) for f in fragments)
 
 
-def find_projects(log: dict, skip_owners: set[str]) -> int:
-    """Fill in ``projects.jsonl`` for hit files not read yet; returns
-    failures."""
-    path = OUT_DIR / "projects.jsonl"
-    known = {(r["repo"], r["path"]): r for r in read_jsonl(path)}
-    todo = sorted(
-        {
-            (repo, file)
-            for _, repo, file in log
-            if repo.split("/")[0] not in skip_owners
-        }
-        - set(known)
+def gh_graphql(query: str) -> dict:
+    """``data`` from a GraphQL query. A field GitHub can't resolve, e.g., a
+    deleted repo, comes back None; any other error fails the call."""
+    res = subprocess.run(
+        ["gh", "api", "graphql", "-f", f"query={query}"],
+        capture_output=True,
+        text=True,
     )
-    print(f"Reading {len(todo)} new Project.toml files")
-    n_failed = 0
-    for i, (repo, file) in enumerate(todo):
-        if i % 25 == 0 and core_remaining() < MIN_CORE_REMAINING:
-            print(
-                f"  WARN: API budget low; {len(todo) - i} left for next run",
-                file=sys.stderr,
-            )
-            break
-        try:
-            found = own_project(repo, file)
-        except subprocess.CalledProcessError as err:
-            # Gone from the default branch or the repo is private now;
-            # either way it can't be a copy we'd count
-            if "404" in (err.stderr or ""):
-                found = {"name": None, "uuid": None}
-            else:
+    try:
+        out = json.loads(res.stdout)
+    except json.JSONDecodeError:
+        out = {}
+    errors = [e for e in out.get("errors", []) if e.get("type") != "NOT_FOUND"]
+    if not out.get("data") or errors:
+        raise subprocess.CalledProcessError(
+            res.returncode, "gh api graphql", res.stdout, res.stderr
+        )
+    return out["data"]
+
+
+def batched_queries(selections: dict[str, str]) -> dict[str, dict | None]:
+    """Run each name's GraphQL selection, ``GRAPHQL_BATCH`` to a request, as
+    aliased fields. Names whose request failed twice are left out."""
+    names = list(selections)
+    found: dict[str, dict | None] = {}
+    for start in range(0, len(names), GRAPHQL_BATCH):
+        chunk = names[start : start + GRAPHQL_BATCH]
+        query = (
+            "query {\n"
+            + "\n".join(f"n{i}: {selections[n]}" for i, n in enumerate(chunk))
+            + "\n}"
+        )
+        data = None
+        for _ in range(2):
+            try:
+                data = gh_graphql(query)
+                break
+            except subprocess.CalledProcessError as err:
                 tail = (err.stderr or "").strip().splitlines()[-1:]
-                print(f"  WARN: {repo} {file}: {tail}", file=sys.stderr)
-                n_failed += 1
-                continue
-        known[(repo, file)] = {"repo": repo, "path": file, **found}
-    write_jsonl(path, [known[k] for k in sorted(known)])
-    return n_failed
+                print(
+                    f"  WARN: GraphQL request failed: {tail}", file=sys.stderr
+                )
+        if data is None:
+            continue
+        for i, n in enumerate(chunk):
+            found[n] = data.get(f"n{i}")
+    return found
 
 
-def find_copies(uuids: dict[str, str], repo_meta: dict[str, dict]) -> None:
+REPO_QUERY = """repository(owner: {owner}, name: {repo}) {
+  url description createdAt pushedAt stargazerCount forkCount isArchived
+  isFork primaryLanguage { name }
+  repositoryTopics(first: 100) { nodes { topic { name } } }
+  owner { login __typename }
+}"""
+OWNER_QUERY = """repositoryOwner(login: {name}) {
+  login __typename
+  ... on User { company location websiteUrl bio createdAt }
+  ... on Organization { location websiteUrl description createdAt }
+}"""
+
+
+def fetch_repos(names: list[str]) -> tuple[list[dict], int]:
+    """Metadata for each repo, keeping the last known row for one that's
+    gone; returns the rows and how many couldn't be fetched."""
+    old = {r["full_name"]: r for r in read_jsonl(OUT_DIR / "repos.jsonl")}
+    found = batched_queries(
+        {
+            n: REPO_QUERY.replace(
+                "{owner}", json.dumps(n.split("/")[0])
+            ).replace("{repo}", json.dumps(n.split("/", 1)[1]))
+            for n in names
+        }
+    )
+    rows, n_failed = [], 0
+    for name in names:
+        if name not in found:
+            # The request failed; keep what we knew, as it was
+            n_failed += 1
+            row = old.get(name, {"full_name": name})
+            row["owner"] = row.get("owner") or name.split("/")[0]
+            rows.append(row)
+            continue
+        m = found[name]
+        if m is None:
+            # Deleted or made private; keep what we knew
+            row = old.get(name, {"full_name": name})
+            row["owner"] = row.get("owner") or name.split("/")[0]
+            row["available"] = False
+            rows.append(row)
+            continue
+        rows.append(
+            {
+                "full_name": name,  # the searched name, even if it moved
+                "html_url": m["url"],
+                "description": m["description"],
+                "created_at": m["createdAt"],
+                "pushed_at": m["pushedAt"],
+                "stargazers_count": m["stargazerCount"],
+                "forks_count": m["forkCount"],
+                "archived": m["isArchived"],
+                "fork": m["isFork"],
+                "language": (m["primaryLanguage"] or {}).get("name"),
+                "topics": sorted(
+                    t["topic"]["name"] for t in m["repositoryTopics"]["nodes"]
+                ),
+                "owner": m["owner"]["login"],
+                "owner_type": m["owner"]["__typename"],
+                "available": True,
+            }
+        )
+    return rows, n_failed
+
+
+def fetch_owners(logins: list[str]) -> tuple[list[dict], int]:
+    """Public profile fields for each owner, keeping the last known row for
+    one GitHub can't resolve; returns the rows and how many failed."""
+    old = {r["login"]: r for r in read_jsonl(OUT_DIR / "owners.jsonl")}
+    found = batched_queries(
+        {n: OWNER_QUERY.replace("{name}", json.dumps(n)) for n in logins}
+    )
+    rows, n_failed = [], 0
+    for login in logins:
+        p = found.get(login)
+        if p is None:
+            n_failed += login not in found
+            rows.append(old.get(login, {"login": login}))
+            continue
+        is_org = p["__typename"] == "Organization"
+        rows.append(
+            {
+                "login": p["login"],
+                "type": p["__typename"],
+                "company": p.get("company"),
+                "location": p.get("location"),
+                # The REST API gave users an empty string for no website
+                "blog": p.get("websiteUrl") or (None if is_org else ""),
+                # and an org its description as its bio, and None for no bio
+                "bio": (p.get("description") if is_org else p.get("bio"))
+                or None,
+                "description": p.get("description"),
+                "created_at": p["createdAt"],
+            }
+        )
+    return rows, n_failed
+
+
+def find_copies(
+    log: dict, repo_meta: dict[str, dict], skip_owners: set[str]
+) -> None:
     """Write ``copies.jsonl``: each repo with a Project.toml declaring a
     CliMA package's UUID as its own, and its newest commit of its own."""
-    pkg_of = {u: p for p, u in uuids.items()}
     copied: dict[str, dict[str, list[str]]] = {}
-    for r in read_jsonl(OUT_DIR / "projects.jsonl"):
-        pkg = pkg_of.get(r.get("uuid"))
-        if pkg:
-            copied.setdefault(r["repo"], {}).setdefault(pkg, []).append(
-                r["path"]
-            )
+    for (pkg, repo, file), r in sorted(log.items()):
+        if r.get("declares_uuid") and repo.split("/")[0] not in skip_owners:
+            copied.setdefault(repo, {}).setdefault(pkg, []).append(file)
     rows = []
     print(f"Checking {len(copied)} copies of CliMA packages for changes")
     for repo in sorted(copied):
@@ -368,6 +482,9 @@ def main() -> int:
                 },
             )
             row["last_seen_at"] = TODAY
+            own = declares_uuid(it, pkg["uuid"])
+            if own is not None:
+                row["declares_uuid"] = own
             n_pkg += 1
         n_found += n_pkg
         print(f"  {pkg['package']}: {n_pkg} files outside CliMA")
@@ -377,43 +494,18 @@ def main() -> int:
     uuids = {p["package"]: p["uuid"] for p in packages}
     skip = members | AFFILIATED_ORGS
     n_undated = date_dependencies(log, uuids, skip)
-    n_unread = find_projects(log, skip)
 
     # Metadata for every repo ever seen, so repos that dropped out of the
     # index still have a row
     repos = sorted({r["repo"] for r in log.values()})
-    old_repos = {r["full_name"]: r for r in read_jsonl(OUT_DIR / "repos.jsonl")}
-    repo_rows, owners = [], set()
     print(f"Fetching metadata for {len(repos)} repos")
-    for name in repos:
-        try:
-            meta = gh_api(f"repos/{name}")
-            row = {k: meta.get(k) for k in REPO_FIELDS}
-            row["full_name"] = name  # keep the searched name if it moved
-            row["owner"] = meta["owner"]["login"]
-            row["owner_type"] = meta["owner"]["type"]
-            row["available"] = True
-        except subprocess.CalledProcessError:
-            # Deleted or made private; keep what we knew
-            row = old_repos.get(name, {"full_name": name})
-            row["owner"] = row.get("owner") or name.split("/")[0]
-            row["available"] = False
-        repo_rows.append(row)
-        owners.add(row["owner"])
+    repo_rows, n_bad_repos = fetch_repos(repos)
     write_jsonl(OUT_DIR / "repos.jsonl", repo_rows)
-    find_copies(uuids, {r["full_name"]: r for r in repo_rows})
+    find_copies(log, {r["full_name"]: r for r in repo_rows}, skip)
 
-    old_owners = {r["login"]: r for r in read_jsonl(OUT_DIR / "owners.jsonl")}
-    owner_rows = []
+    owners = sorted({r["owner"] for r in repo_rows})
     print(f"Fetching profiles for {len(owners)} owners")
-    for login in sorted(owners):
-        try:
-            prof = gh_api(f"users/{login}")
-            if prof.get("type") == "Organization":
-                prof = {**prof, **gh_api(f"orgs/{login}")}
-            owner_rows.append({k: prof.get(k) for k in OWNER_FIELDS})
-        except subprocess.CalledProcessError:
-            owner_rows.append(old_owners.get(login, {"login": login}))
+    owner_rows, n_bad_owners = fetch_owners(owners)
     write_jsonl(OUT_DIR / "owners.jsonl", owner_rows)
 
     # Hits for the packages that worked are kept, but a failed search would
@@ -424,8 +516,12 @@ def main() -> int:
     if n_undated:
         print(f"ERROR: dating failed for {n_undated} pairs", file=sys.stderr)
         return 1
-    if n_unread:
-        print(f"ERROR: reading failed for {n_unread} files", file=sys.stderr)
+    if n_bad_repos or n_bad_owners:
+        print(
+            f"ERROR: fetching failed for {n_bad_repos} repos and "
+            f"{n_bad_owners} owners",
+            file=sys.stderr,
+        )
         return 1
     print(
         f"✓ {n_found} hits this run, {len(log)} (package, repo, file) "
