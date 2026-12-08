@@ -7332,12 +7332,7 @@ a.anchor-link {
     if (!diagrams.length) {
       return;
     }
-    const mermaid = (await import("https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.0/mermaid.esm.min.mjs")).default;
-    const elkUrl = "https://cdnjs.cloudflare.com/ajax/libs/mermaid-layout-elk/0.1.9/mermaid-layout-elk.esm.min.mjs";
-    if(elkUrl) {
-      const elkLayouts = (await import(elkUrl)).default;
-      mermaid.registerLayoutLoaders(elkLayouts);
-    }
+    const mermaid = (await import("https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.7.0/mermaid.esm.min.mjs")).default;
     const parser = new DOMParser();
 
     mermaid.initialize({
@@ -7434,8 +7429,7 @@ a.anchor-link {
      * Post-process to ensure mermaid diagrams contain only valid SVG and XHTML.
      */
     function cleanMermaidSvg(svg) {
-      svg = svg.replace(RE_VOID_ELEMENT, replaceVoidElement);
-      return `${SVG_XML_HEADER}${svg}`;
+      return svg.replace(RE_VOID_ELEMENT, replaceVoidElement);
     }
 
 
@@ -7461,285 +7455,6 @@ a.anchor-link {
       }
       return `<${tag} ${rest}>`;
     }
-
-
-  /**
-   * Named HTML entities with their decimal equivalent codes.
-   *
-   * @see https://www.w3.org/TR/WD-html40-970708/sgml/entities.html
-   * */
-  const HTML_ENTITIES = `<!ENTITY Aacute "&#193;">
-<!ENTITY aacute "&#225;">
-<!ENTITY Acirc "&#194;">
-<!ENTITY acirc "&#226;">
-<!ENTITY acute "&#180;">
-<!ENTITY AElig "&#198;">
-<!ENTITY aelig "&#230;">
-<!ENTITY Agrave "&#192;">
-<!ENTITY agrave "&#224;">
-<!ENTITY alefsym "&#8501;">
-<!ENTITY Alpha "&#913;">
-<!ENTITY alpha "&#945;">
-<!ENTITY amp "&#38;">
-<!ENTITY and "&#8869;">
-<!ENTITY ang "&#8736;">
-<!ENTITY Aring "&#197;">
-<!ENTITY aring "&#229;">
-<!ENTITY asymp "&#8776;">
-<!ENTITY Atilde "&#195;">
-<!ENTITY atilde "&#227;">
-<!ENTITY Auml "&#196;">
-<!ENTITY auml "&#228;">
-<!ENTITY bdquo "&#8222;">
-<!ENTITY Beta "&#914;">
-<!ENTITY beta "&#946;">
-<!ENTITY brvbar "&#166;">
-<!ENTITY bull "&#8226;">
-<!ENTITY cap "&#8745;">
-<!ENTITY Ccedil "&#199;">
-<!ENTITY ccedil "&#231;">
-<!ENTITY cedil "&#184;">
-<!ENTITY cent "&#162;">
-<!ENTITY Chi "&#935;">
-<!ENTITY chi "&#967;">
-<!ENTITY circ "&#710;">
-<!ENTITY clubs "&#9827;">
-<!ENTITY cong "&#8773;">
-<!ENTITY copy "&#169;">
-<!ENTITY crarr "&#8629;">
-<!ENTITY cup "&#8746;">
-<!ENTITY curren "&#164;">
-<!ENTITY dagger "&#8224;">
-<!ENTITY Dagger "&#8225;">
-<!ENTITY darr "&#8595;">
-<!ENTITY dArr "&#8659;">
-<!ENTITY deg "&#176;">
-<!ENTITY Delta "&#916;">
-<!ENTITY delta "&#948;">
-<!ENTITY diams "&#9830;">
-<!ENTITY divide "&#247;">
-<!ENTITY Eacute "&#201;">
-<!ENTITY eacute "&#233;">
-<!ENTITY Ecirc "&#202;">
-<!ENTITY ecirc "&#234;">
-<!ENTITY Egrave "&#200;">
-<!ENTITY egrave "&#232;">
-<!ENTITY empty "&#8709;">
-<!ENTITY emsp "&#8195;">
-<!ENTITY ensp "&#8194;">
-<!ENTITY epsilon "&#949;">
-<!ENTITY Epsilon "&#917;">
-<!ENTITY equiv "&#8801;">
-<!ENTITY Eta "&#919;">
-<!ENTITY eta "&#951;">
-<!ENTITY ETH "&#208;">
-<!ENTITY eth "&#240;">
-<!ENTITY Euml "&#203;">
-<!ENTITY euml "&#235;">
-<!ENTITY exist "&#8707;">
-<!ENTITY fnof "&#402;">
-<!ENTITY forall "&#8704;">
-<!ENTITY frac12 "&#189;">
-<!ENTITY frac14 "&#188;">
-<!ENTITY frac34 "&#190;">
-<!ENTITY frasl "&#8260;">
-<!ENTITY Gamma "&#915;">
-<!ENTITY gamma "&#947;">
-<!ENTITY ge "&#8805;">
-<!ENTITY gt "&#62;">
-<!ENTITY harr "&#8596;">
-<!ENTITY hArr "&#8660;">
-<!ENTITY hearts "&#9829;">
-<!ENTITY hellip "&#8230;">
-<!ENTITY Iacute "&#205;">
-<!ENTITY iacute "&#237;">
-<!ENTITY Icirc "&#206;">
-<!ENTITY icirc "&#238;">
-<!ENTITY iexcl "&#161;">
-<!ENTITY Igrave "&#204;">
-<!ENTITY igrave "&#236;">
-<!ENTITY image "&#8465;">
-<!ENTITY infin "&#8734;">
-<!ENTITY int "&#8747;">
-<!ENTITY Iota "&#921;">
-<!ENTITY iota "&#953;">
-<!ENTITY iquest "&#191;">
-<!ENTITY isin "&#8712;">
-<!ENTITY Iuml "&#207;">
-<!ENTITY iuml "&#239;">
-<!ENTITY Kappa "&#922;">
-<!ENTITY kappa "&#954;">
-<!ENTITY Lambda "&#923;">
-<!ENTITY lambda "&#955;">
-<!ENTITY lang "&#9001;">
-<!ENTITY laquo "&#171;">
-<!ENTITY larr "&#8592;">
-<!ENTITY lArr "&#8656;">
-<!ENTITY lceil "&#8968;">
-<!ENTITY ldquo "&#8220;">
-<!ENTITY le "&#8804;">
-<!ENTITY lfloor "&#8970;">
-<!ENTITY lowast "&#8727;">
-<!ENTITY loz "&#9674;">
-<!ENTITY lrm "&#8206;">
-<!ENTITY lsaquo "&#8249;">
-<!ENTITY lsquo "&#8216;">
-<!ENTITY lt "&#60;">
-<!ENTITY macr "&#175;">
-<!ENTITY mdash "&#8212;">
-<!ENTITY micro "&#181;">
-<!ENTITY middot "&#183;">
-<!ENTITY minus "&#8722;">
-<!ENTITY Mu "&#924;">
-<!ENTITY mu "&#956;">
-<!ENTITY nabla "&#8711;">
-<!ENTITY nbsp "&#160;">
-<!ENTITY ndash "&#8211;">
-<!ENTITY ne "&#8800;">
-<!ENTITY ni "&#8715;">
-<!ENTITY not "&#172;">
-<!ENTITY notin "&#8713;">
-<!ENTITY nsub "&#8836;">
-<!ENTITY Ntilde "&#209;">
-<!ENTITY ntilde "&#241;">
-<!ENTITY Nu "&#925;">
-<!ENTITY nu "&#957;">
-<!ENTITY Oacute "&#211;">
-<!ENTITY oacute "&#243;">
-<!ENTITY Ocirc "&#212;">
-<!ENTITY ocirc "&#244;">
-<!ENTITY OElig "&#338;">
-<!ENTITY oelig "&#339;">
-<!ENTITY Ograve "&#210;">
-<!ENTITY ograve "&#242;">
-<!ENTITY oline "&#8254;">
-<!ENTITY Omega "&#937;">
-<!ENTITY omega "&#969;">
-<!ENTITY Omicron "&#927;">
-<!ENTITY omicron "&#959;">
-<!ENTITY oplus "&#8853;">
-<!ENTITY or "&#8870;">
-<!ENTITY ordf "&#170;">
-<!ENTITY ordm "&#186;">
-<!ENTITY Oslash "&#216;">
-<!ENTITY oslash "&#248;">
-<!ENTITY Otilde "&#213;">
-<!ENTITY otilde "&#245;">
-<!ENTITY otimes "&#8855;">
-<!ENTITY Ouml "&#214;">
-<!ENTITY ouml "&#246;">
-<!ENTITY para "&#182;">
-<!ENTITY part "&#8706;">
-<!ENTITY permil "&#8240;">
-<!ENTITY perp "&#8869;">
-<!ENTITY Phi "&#934;">
-<!ENTITY phi "&#966;">
-<!ENTITY Pi "&#928;">
-<!ENTITY pi "&#960;">
-<!ENTITY piv "&#982;">
-<!ENTITY plusmn "&#177;">
-<!ENTITY pound "&#163;">
-<!ENTITY prime "&#8242;">
-<!ENTITY Prime "&#8243;">
-<!ENTITY prod "&#8719;">
-<!ENTITY prop "&#8733;">
-<!ENTITY Psi "&#936;">
-<!ENTITY psi "&#968;">
-<!ENTITY quot "&#34;">
-<!ENTITY radic "&#8730;">
-<!ENTITY rang "&#9002;">
-<!ENTITY raquo "&#187;">
-<!ENTITY rarr "&#8594;">
-<!ENTITY rArr "&#8658;">
-<!ENTITY rceil "&#8969;">
-<!ENTITY rdquo "&#8221;">
-<!ENTITY real "&#8476;">
-<!ENTITY reg "&#174;">
-<!ENTITY rfloor "&#8971;">
-<!ENTITY Rho "&#929;">
-<!ENTITY rho "&#961;">
-<!ENTITY rlm "&#8207;">
-<!ENTITY rsaquo "&#8250;">
-<!ENTITY rsquo "&#8217;">
-<!ENTITY sbquo "&#8218;">
-<!ENTITY Scaron "&#352;">
-<!ENTITY scaron "&#353;">
-<!ENTITY sdot "&#8901;">
-<!ENTITY sect "&#167;">
-<!ENTITY shy "&#173;">
-<!ENTITY Sigma "&#931;">
-<!ENTITY sigma "&#963;">
-<!ENTITY sigmaf "&#962;">
-<!ENTITY sim "&#8764;">
-<!ENTITY spades "&#9824;">
-<!ENTITY sub "&#8834;">
-<!ENTITY sube "&#8838;">
-<!ENTITY sum "&#8721;">
-<!ENTITY sup "&#8835;">
-<!ENTITY sup1 "&#185;">
-<!ENTITY sup2 "&#178;">
-<!ENTITY sup3 "&#179;">
-<!ENTITY supe "&#8839;">
-<!ENTITY szlig "&#223;">
-<!ENTITY Tau "&#932;">
-<!ENTITY tau "&#964;">
-<!ENTITY there4 "&#8756;">
-<!ENTITY Theta "&#920;">
-<!ENTITY theta "&#952;">
-<!ENTITY thetasym "&#977;">
-<!ENTITY thinsp "&#8201;">
-<!ENTITY THORN "&#222;">
-<!ENTITY thorn "&#254;">
-<!ENTITY tilde "&#732;">
-<!ENTITY times "&#215;">
-<!ENTITY trade "&#8482;">
-<!ENTITY Uacute "&#218;">
-<!ENTITY uacute "&#250;">
-<!ENTITY uarr "&#8593;">
-<!ENTITY uArr "&#8657;">
-<!ENTITY Ucirc "&#219;">
-<!ENTITY ucirc "&#251;">
-<!ENTITY Ugrave "&#217;">
-<!ENTITY ugrave "&#249;">
-<!ENTITY uml "&#168;">
-<!ENTITY upsih "&#978;">
-<!ENTITY Upsilon "&#933;">
-<!ENTITY upsilon "&#965;">
-<!ENTITY Uuml "&#220;">
-<!ENTITY uuml "&#252;">
-<!ENTITY weierp "&#8472;">
-<!ENTITY Xi "&#926;">
-<!ENTITY xi "&#958;">
-<!ENTITY Yacute "&#221;">
-<!ENTITY yacute "&#253;">
-<!ENTITY yen "&#165;">
-<!ENTITY Yuml "&#376;">
-<!ENTITY yuml "&#255;">
-<!ENTITY Zeta "&#918;">
-<!ENTITY zeta "&#950;">
-<!ENTITY zwj "&#8205;">
-<!ENTITY zwnj "&#8204;">`.replace(/\n/g, ' ');
-
-  /**
-   * A reasonably strict xml declaration.
-   */
-  const XML_DECL = '<?xml version="1.0" standalone="no"?>';
-
-  /**
-   * The beginning of the XML doctype declaration.
-   */
-  const DOCTYPE_START = `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [`;
-
-  /**
-   * The end of the XML docype declaration.
-   */
-  const DOCTYPE_END = ']>';
-
-  /**
-   * A full header for an SVG XML document.
-   */
-  const SVG_XML_HEADER = `${XML_DECL}
-    ${DOCTYPE_START}${HTML_ENTITIES}${DOCTYPE_END}`;
 
     void Promise.all([...diagrams].map(renderOneMarmaid));
   });
@@ -7827,7 +7542,7 @@ a.anchor-link {
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>/home/runner/work/clima-perf/clima-perf
+<pre>/Users/pete/calkit/clima-perf
 </pre>
 </div>
 </div>
@@ -7852,403 +7567,91 @@ a.anchor-link {
 <div class="jp-InputPrompt jp-InputArea-prompt">In [2]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">glob</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">timezone</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">subprocess</span>
 
-<span class="kn">import</span><span class="w"> </span><span class="nn">polars</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pl</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">plotly.graph_objects</span><span class="w"> </span><span class="kn">import</span> <span class="n">Figure</span>
 
 <span class="n">ROOT</span> <span class="o">=</span> <span class="n">Path</span><span class="o">.</span><span class="n">cwd</span><span class="p">()</span>
-<span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"runs"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">and</span> <span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"clima-perf"</span> <span class="o">/</span> <span class="s2">"runs"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"results"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">and</span> <span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"clima-perf"</span> <span class="o">/</span> <span class="s2">"results"</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
     <span class="n">ROOT</span> <span class="o">=</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"clima-perf"</span>
 
-<span class="n">logs</span> <span class="o">=</span> <span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"runs/amip/*/output.log"</span><span class="p">))</span>
+<span class="c1"># One row per run, written by the collect-amip-runs stage. Only runs with a</span>
+<span class="c1"># speedup are plotted; the rest say why in excluded_reason.</span>
+<span class="n">runs</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"results/amip.csv"</span><span class="p">)</span>
+<span class="n">runs</span><span class="p">[</span><span class="s2">"date"</span><span class="p">]</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">runs</span><span class="p">[</span><span class="s2">"date"</span><span class="p">],</span> <span class="n">utc</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">plot_df</span> <span class="o">=</span> <span class="n">runs</span><span class="p">[</span><span class="n">runs</span><span class="p">[</span><span class="s2">"included"</span><span class="p">]]</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"date"</span><span class="p">)</span><span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
-<span class="n">REPOS</span> <span class="o">=</span> <span class="p">{</span>
-    <span class="s2">"ClimaAtmos"</span><span class="p">:</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"repos/ClimaAtmos.jl"</span><span class="p">,</span>
-    <span class="s2">"ClimaCore"</span><span class="p">:</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"repos/ClimaCore.jl"</span><span class="p">,</span>
-    <span class="s2">"ClimaCoupler"</span><span class="p">:</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"repos/ClimaCoupler.jl"</span><span class="p">,</span>
-    <span class="s2">"CloudMicrophysics"</span><span class="p">:</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"repos/CloudMicrophysics.jl"</span><span class="p">,</span>
-    <span class="s2">"ClimaTimesteppers"</span><span class="p">:</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"repos/ClimaTimesteppers.jl"</span><span class="p">,</span>
-    <span class="s2">"RRTMGP"</span><span class="p">:</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"repos/RRTMGP.jl"</span><span class="p">,</span>
-    <span class="s2">"Thermodynamics"</span><span class="p">:</span> <span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"repos/Thermodynamics.jl"</span><span class="p">,</span>
-<span class="p">}</span>
+<span class="n">REPOS</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span><span class="o">.</span><span class="n">removesuffix</span><span class="p">(</span><span class="s2">"_diff_url"</span><span class="p">)</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">runs</span><span class="o">.</span><span class="n">columns</span> <span class="k">if</span> <span class="n">c</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"_diff_url"</span><span class="p">)]</span>
 
-<span class="n">GITHUB_REPOS</span> <span class="o">=</span> <span class="p">{</span>
-    <span class="s2">"ClimaAtmos"</span><span class="p">:</span> <span class="s2">"CliMA/ClimaAtmos.jl"</span><span class="p">,</span>
-    <span class="s2">"ClimaCore"</span><span class="p">:</span> <span class="s2">"CliMA/ClimaCore.jl"</span><span class="p">,</span>
-    <span class="s2">"ClimaCoupler"</span><span class="p">:</span> <span class="s2">"CliMA/ClimaCoupler.jl"</span><span class="p">,</span>
-    <span class="s2">"CloudMicrophysics"</span><span class="p">:</span> <span class="s2">"CliMA/CloudMicrophysics.jl"</span><span class="p">,</span>
-    <span class="s2">"ClimaTimesteppers"</span><span class="p">:</span> <span class="s2">"CliMA/ClimaTimeSteppers.jl"</span><span class="p">,</span>
-    <span class="s2">"RRTMGP"</span><span class="p">:</span> <span class="s2">"CliMA/RRTMGP.jl"</span><span class="p">,</span>
-    <span class="s2">"Thermodynamics"</span><span class="p">:</span> <span class="s2">"CliMA/Thermodynamics.jl"</span><span class="p">,</span>
-<span class="p">}</span>
-
-<span class="c1"># Packages the coupler pipeline only started installing from main</span>
-<span class="c1"># partway through the tracked period. Before these dates their commits</span>
-<span class="c1"># could not affect the benchmark, so we resolve no rev (and therefore</span>
-<span class="c1"># show no diff link) for earlier runs.</span>
-<span class="n">REPO_TRACKING_START</span> <span class="o">=</span> <span class="p">{</span>
-    <span class="s2">"CloudMicrophysics"</span><span class="p">:</span> <span class="n">datetime</span><span class="p">(</span><span class="mi">2026</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="n">tzinfo</span><span class="o">=</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">),</span>
-<span class="p">}</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">fetch_repo_history</span><span class="p">(</span><span class="n">repo_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-    <span class="k">try</span><span class="p">:</span>
-        <span class="n">is_shallow</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="n">subprocess</span><span class="o">.</span><span class="n">check_output</span><span class="p">(</span>
-                <span class="p">[</span>
-                    <span class="s2">"git"</span><span class="p">,</span>
-                    <span class="s2">"-C"</span><span class="p">,</span>
-                    <span class="nb">str</span><span class="p">(</span><span class="n">repo_path</span><span class="p">),</span>
-                    <span class="s2">"rev-parse"</span><span class="p">,</span>
-                    <span class="s2">"--is-shallow-repository"</span><span class="p">,</span>
-                <span class="p">],</span>
-                <span class="n">text</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-            <span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
-            <span class="o">==</span> <span class="s2">"true"</span>
-        <span class="p">)</span>
-        <span class="k">if</span> <span class="n">is_shallow</span><span class="p">:</span>
-            <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">(</span>
-                <span class="p">[</span>
-                    <span class="s2">"git"</span><span class="p">,</span>
-                    <span class="s2">"-C"</span><span class="p">,</span>
-                    <span class="nb">str</span><span class="p">(</span><span class="n">repo_path</span><span class="p">),</span>
-                    <span class="s2">"fetch"</span><span class="p">,</span>
-                    <span class="s2">"--unshallow"</span><span class="p">,</span>
-                    <span class="s2">"origin"</span><span class="p">,</span>
-                <span class="p">],</span>
-                <span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-                <span class="n">stdout</span><span class="o">=</span><span class="n">subprocess</span><span class="o">.</span><span class="n">DEVNULL</span><span class="p">,</span>
-                <span class="n">stderr</span><span class="o">=</span><span class="n">subprocess</span><span class="o">.</span><span class="n">DEVNULL</span><span class="p">,</span>
-            <span class="p">)</span>
-        <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">(</span>
-            <span class="p">[</span><span class="s2">"git"</span><span class="p">,</span> <span class="s2">"-C"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">repo_path</span><span class="p">),</span> <span class="s2">"fetch"</span><span class="p">,</span> <span class="s2">"origin"</span><span class="p">,</span> <span class="s2">"--prune"</span><span class="p">],</span>
-            <span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-            <span class="n">stdout</span><span class="o">=</span><span class="n">subprocess</span><span class="o">.</span><span class="n">DEVNULL</span><span class="p">,</span>
-            <span class="n">stderr</span><span class="o">=</span><span class="n">subprocess</span><span class="o">.</span><span class="n">DEVNULL</span><span class="p">,</span>
-        <span class="p">)</span>
-    <span class="k">except</span> <span class="n">subprocess</span><span class="o">.</span><span class="n">CalledProcessError</span><span class="p">:</span>
-        <span class="c1"># Continue with local history if fetch is unavailable/fails</span>
-        <span class="k">pass</span>
-
-
-<span class="k">for</span> <span class="n">repo_path</span> <span class="ow">in</span> <span class="n">REPOS</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
-    <span class="n">fetch_repo_history</span><span class="p">(</span><span class="n">repo_path</span><span class="p">)</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">parse_iso_datetime</span><span class="p">(</span><span class="n">s</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">datetime</span><span class="p">:</span>
-    <span class="c1"># Handle both YYYY-MM-DDTHH:MM:SS and ...Z forms consistently in UTC</span>
-    <span class="n">dt</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">fromisoformat</span><span class="p">(</span><span class="n">s</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"Z"</span><span class="p">,</span> <span class="s2">"+00:00"</span><span class="p">))</span>
-    <span class="k">if</span> <span class="n">dt</span><span class="o">.</span><span class="n">tzinfo</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">dt</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">tzinfo</span><span class="o">=</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">dt</span><span class="o">.</span><span class="n">astimezone</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">)</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">parse_sypd</span><span class="p">(</span><span class="n">lines</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Return the simulated years per day (SYPD) achieved by an AMIP run.</span>
-
-<span class="sd">    Every ClimaCoupler AMIP run prints a final ``[ Info: SYPD: &lt;value&gt;`` line</span>
-<span class="sd">    once the fixed-length (40-step) benchmark finishes. That final figure is the</span>
-<span class="sd">    achieved throughput we track, so we read the *last* such line in the log.</span>
-
-<span class="sd">    Buildkite logs wrap output in ANSI color codes and terminal escape</span>
-<span class="sd">    sequences -- sometimes splitting a token, e.g. ``Info: &lt;esc&gt;SYPD:`` -- so</span>
-<span class="sd">    strip those before matching. This also makes the parser robust to the</span>
-<span class="sd">    progress-format change on 2026-07-22: older logs reported</span>
-<span class="sd">    ``estimated_sypd = "..."`` under an ``n_steps_completed = 40`` block, while</span>
-<span class="sd">    newer logs print ``step = 40 (100.0%)`` with a per-step ``sypd`` estimate.</span>
-<span class="sd">    Both formats still emit the same final ``SYPD:`` line, so keying off it</span>
-<span class="sd">    keeps the metric consistent across the change.</span>
-<span class="sd">    """</span>
-    <span class="n">ansi</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\x1b\[[0-9;]*m|\x1b[_\]][^\x07]*\x07"</span><span class="p">)</span>
-    <span class="n">sypd</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">lines</span><span class="p">:</span>
-        <span class="n">match</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\bSYPD:\s*([0-9][0-9.eE+-]*)"</span><span class="p">,</span> <span class="n">ansi</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="s2">""</span><span class="p">,</span> <span class="n">line</span><span class="p">))</span>
-        <span class="k">if</span> <span class="n">match</span><span class="p">:</span>
-            <span class="k">try</span><span class="p">:</span>
-                <span class="n">value</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">match</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span>
-            <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
-                <span class="k">continue</span>
-            <span class="k">if</span> <span class="n">math</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">value</span><span class="p">):</span>
-                <span class="n">sypd</span> <span class="o">=</span> <span class="n">value</span>  <span class="c1"># keep the last finite SYPD print in the log</span>
-    <span class="k">return</span> <span class="n">sypd</span>
-
-
-<span class="c1"># The nightly benchmark runs a fixed 40 steps (t_end = 1200 s at dt = 30 s).</span>
-<span class="c1"># Release builds of the same pipeline run against main but override t_end</span>
-<span class="c1"># through an environment variable (e.g. to 2 hours, 240 steps), and their</span>
-<span class="c1"># SYPD isn't comparable: the run's throughput drops sharply partway through</span>
-<span class="c1"># and never recovers. Only runs of the standard length get a speedup.</span>
-<span class="n">STANDARD_T_END</span> <span class="o">=</span> <span class="s2">"1200secs"</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">parse_t_end</span><span class="p">(</span><span class="n">lines</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Return the run length the AMIP run was configured with.</span>
-
-<span class="sd">    Read from the ``"t_end" =&gt; "&lt;value&gt;"`` entry of the config dict the run</span>
-<span class="sd">    prints at startup, which reflects any override. Returns the last value</span>
-<span class="sd">    found, or None if the log never printed its config (e.g. the job failed</span>
-<span class="sd">    before the simulation was set up).</span>
-<span class="sd">    """</span>
-    <span class="n">ansi</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\x1b\[[0-9;]*m|\x1b[_\]][^\x07]*\x07"</span><span class="p">)</span>
-    <span class="n">t_end</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">lines</span><span class="p">:</span>
-        <span class="n">match</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="sa">r</span><span class="s1">'"t_end" =&gt; "([^"]*)"'</span><span class="p">,</span> <span class="n">ansi</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="s2">""</span><span class="p">,</span> <span class="n">line</span><span class="p">))</span>
-        <span class="k">if</span> <span class="n">match</span><span class="p">:</span>
-            <span class="n">t_end</span> <span class="o">=</span> <span class="n">match</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">t_end</span>
-
-
-<span class="n">rev_cache</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">git_rev_at_time</span><span class="p">(</span><span class="n">repo_path</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">dt</span><span class="p">:</span> <span class="n">datetime</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-    <span class="n">key</span> <span class="o">=</span> <span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">repo_path</span><span class="p">),</span> <span class="n">dt</span><span class="o">.</span><span class="n">isoformat</span><span class="p">())</span>
-    <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">rev_cache</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">rev_cache</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
-    <span class="n">rev</span> <span class="o">=</span> <span class="s2">""</span>
-    <span class="k">for</span> <span class="n">ref</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"origin/main"</span><span class="p">,</span> <span class="s2">"main"</span><span class="p">]:</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">rev</span> <span class="o">=</span> <span class="n">subprocess</span><span class="o">.</span><span class="n">check_output</span><span class="p">(</span>
-                <span class="p">[</span>
-                    <span class="s2">"git"</span><span class="p">,</span>
-                    <span class="s2">"-C"</span><span class="p">,</span>
-                    <span class="nb">str</span><span class="p">(</span><span class="n">repo_path</span><span class="p">),</span>
-                    <span class="s2">"rev-list"</span><span class="p">,</span>
-                    <span class="s2">"-1"</span><span class="p">,</span>
-                    <span class="sa">f</span><span class="s2">"--before=</span><span class="si">{</span><span class="n">dt</span><span class="o">.</span><span class="n">isoformat</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-                    <span class="n">ref</span><span class="p">,</span>
-                <span class="p">],</span>
-                <span class="n">text</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-            <span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
-            <span class="k">if</span> <span class="n">rev</span><span class="p">:</span>
-                <span class="k">break</span>
-        <span class="k">except</span> <span class="n">subprocess</span><span class="o">.</span><span class="n">CalledProcessError</span><span class="p">:</span>
-            <span class="n">rev</span> <span class="o">=</span> <span class="s2">""</span>
-    <span class="n">rev_cache</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">rev</span> <span class="ow">or</span> <span class="kc">None</span>
-    <span class="k">return</span> <span class="n">rev_cache</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">repo_revs_for_time</span><span class="p">(</span>
-    <span class="n">dt</span><span class="p">:</span> <span class="n">datetime</span><span class="p">,</span> <span class="n">climacoupler_override</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
-    <span class="n">revs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="k">for</span> <span class="n">repo_name</span><span class="p">,</span> <span class="n">repo_path</span> <span class="ow">in</span> <span class="n">REPOS</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">start</span> <span class="o">=</span> <span class="n">REPO_TRACKING_START</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">repo_name</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">start</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">dt</span> <span class="o">&lt;</span> <span class="n">start</span><span class="p">:</span>
-            <span class="n">revs</span><span class="p">[</span><span class="n">repo_name</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-            <span class="k">continue</span>
-        <span class="n">revs</span><span class="p">[</span><span class="n">repo_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">git_rev_at_time</span><span class="p">(</span><span class="n">repo_path</span><span class="p">,</span> <span class="n">dt</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">climacoupler_override</span><span class="p">:</span>
-        <span class="n">revs</span><span class="p">[</span><span class="s2">"ClimaCoupler"</span><span class="p">]</span> <span class="o">=</span> <span class="n">climacoupler_override</span>
-    <span class="k">return</span> <span class="n">revs</span>
-
-
-<span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
-
-<span class="k">for</span> <span class="n">log</span> <span class="ow">in</span> <span class="n">logs</span><span class="p">:</span>
-    <span class="n">run_date</span> <span class="o">=</span> <span class="n">parse_iso_datetime</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">log</span><span class="p">)</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
-    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">log</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
-        <span class="n">lines</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">readlines</span><span class="p">()</span>
-    <span class="n">row</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="s2">"date"</span><span class="p">:</span> <span class="n">run_date</span><span class="p">,</span>
-        <span class="s2">"run_from"</span><span class="p">:</span> <span class="s2">"calkit"</span><span class="p">,</span>
-        <span class="s2">"sypd"</span><span class="p">:</span> <span class="n">parse_sypd</span><span class="p">(</span><span class="n">lines</span><span class="p">),</span>
-        <span class="s2">"t_end"</span><span class="p">:</span> <span class="n">parse_t_end</span><span class="p">(</span><span class="n">lines</span><span class="p">),</span>
-        <span class="s2">"buildkite_commit"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="p">}</span>
-    <span class="n">row</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
-        <span class="p">{</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2">_rev"</span><span class="p">:</span> <span class="n">v</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">repo_revs_for_time</span><span class="p">(</span><span class="n">run_date</span><span class="p">)</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
-    <span class="p">)</span>
-    <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">row</span><span class="p">)</span>
-
-<span class="c1"># Now read any fetched Buildkite logs</span>
-<span class="n">bk_jobs</span> <span class="o">=</span> <span class="n">glob</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"buildkite/*.json"</span><span class="p">))</span>
-<span class="k">for</span> <span class="n">job_fpath</span> <span class="ow">in</span> <span class="n">bk_jobs</span><span class="p">:</span>
-    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">job_fpath</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
-        <span class="n">job</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
-    <span class="n">run_date</span> <span class="o">=</span> <span class="n">parse_iso_datetime</span><span class="p">(</span><span class="n">job</span><span class="p">[</span><span class="s2">"created_at"</span><span class="p">])</span>
-    <span class="n">log_lines</span> <span class="o">=</span> <span class="n">job</span><span class="p">[</span><span class="s2">"raw_log_txt"</span><span class="p">]</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
-    <span class="n">sypd</span> <span class="o">=</span> <span class="n">parse_sypd</span><span class="p">(</span><span class="n">log_lines</span><span class="p">)</span>
-    <span class="n">commit</span> <span class="o">=</span> <span class="n">job</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"commit"</span><span class="p">)</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">commit</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">commit</span><span class="p">:</span>
-        <span class="n">commit</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="n">row</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="s2">"date"</span><span class="p">:</span> <span class="n">run_date</span><span class="p">,</span>
-        <span class="s2">"run_from"</span><span class="p">:</span> <span class="s2">"buildkite"</span><span class="p">,</span>
-        <span class="s2">"sypd"</span><span class="p">:</span> <span class="n">sypd</span><span class="p">,</span>
-        <span class="s2">"t_end"</span><span class="p">:</span> <span class="n">parse_t_end</span><span class="p">(</span><span class="n">log_lines</span><span class="p">),</span>
-        <span class="s2">"buildkite_commit"</span><span class="p">:</span> <span class="n">commit</span><span class="p">,</span>
-    <span class="p">}</span>
-    <span class="n">row</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
-        <span class="p">{</span>
-            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2">_rev"</span><span class="p">:</span> <span class="n">v</span>
-            <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">repo_revs_for_time</span><span class="p">(</span>
-                <span class="n">run_date</span><span class="p">,</span>
-                <span class="n">climacoupler_override</span><span class="o">=</span><span class="n">commit</span><span class="p">,</span>
-            <span class="p">)</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
-        <span class="p">}</span>
-    <span class="p">)</span>
-    <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">row</span><span class="p">)</span>
-
-<span class="k">if</span> <span class="n">rows</span><span class="p">:</span>
-    <span class="n">df</span> <span class="o">=</span> <span class="n">pl</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="s2">"date"</span><span class="p">)</span>
-<span class="k">else</span><span class="p">:</span>
-    <span class="c1"># Keep a stable schema if no input rows are found</span>
-    <span class="n">df</span> <span class="o">=</span> <span class="n">pl</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
-        <span class="n">schema</span><span class="o">=</span><span class="p">{</span>
-            <span class="s2">"date"</span><span class="p">:</span> <span class="n">pl</span><span class="o">.</span><span class="n">Datetime</span><span class="p">(</span><span class="n">time_zone</span><span class="o">=</span><span class="s2">"UTC"</span><span class="p">),</span>
-            <span class="s2">"run_from"</span><span class="p">:</span> <span class="n">pl</span><span class="o">.</span><span class="n">Utf8</span><span class="p">,</span>
-            <span class="s2">"sypd"</span><span class="p">:</span> <span class="n">pl</span><span class="o">.</span><span class="n">Float64</span><span class="p">,</span>
-            <span class="s2">"t_end"</span><span class="p">:</span> <span class="n">pl</span><span class="o">.</span><span class="n">Utf8</span><span class="p">,</span>
-            <span class="s2">"buildkite_commit"</span><span class="p">:</span> <span class="n">pl</span><span class="o">.</span><span class="n">Utf8</span><span class="p">,</span>
-        <span class="p">}</span>
-    <span class="p">)</span>
-
-<span class="c1"># Add normalized SYPD column; normalize by the first non-null SYPD value</span>
-<span class="c1"># of a standard-length run. Runs of any other length keep their raw SYPD</span>
-<span class="c1"># but get no speedup, so they drop out of the plot and summaries.</span>
-<span class="n">standard</span> <span class="o">=</span> <span class="n">pl</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="s2">"t_end"</span><span class="p">)</span> <span class="o">==</span> <span class="n">STANDARD_T_END</span>
-<span class="n">non_null_sypd</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">standard</span><span class="p">)[</span><span class="s2">"sypd"</span><span class="p">]</span><span class="o">.</span><span class="n">drop_nulls</span><span class="p">()</span>
-<span class="n">first_sypd</span> <span class="o">=</span> <span class="n">non_null_sypd</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">non_null_sypd</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="kc">None</span>
-<span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">with_columns</span><span class="p">(</span>
-    <span class="n">pl</span><span class="o">.</span><span class="n">when</span><span class="p">(</span><span class="n">standard</span> <span class="o">&amp;</span> <span class="n">pl</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="n">first_sypd</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">))</span>
-    <span class="o">.</span><span class="n">then</span><span class="p">(</span><span class="n">pl</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="s2">"sypd"</span><span class="p">)</span> <span class="o">/</span> <span class="n">pl</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="n">first_sypd</span><span class="p">))</span>
-    <span class="o">.</span><span class="n">otherwise</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>
-    <span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="s2">"speedup"</span><span class="p">)</span>
-<span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span>
-    <span class="s2">"Runs excluded for a non-standard t_end:"</span><span class="p">,</span>
-    <span class="n">df</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="o">~</span><span class="n">standard</span> <span class="o">&amp;</span> <span class="n">pl</span><span class="o">.</span><span class="n">col</span><span class="p">(</span><span class="s2">"sypd"</span><span class="p">)</span><span class="o">.</span><span class="n">is_not_null</span><span class="p">())</span>
-    <span class="o">.</span><span class="n">select</span><span class="p">(</span><span class="s2">"date"</span><span class="p">,</span> <span class="s2">"t_end"</span><span class="p">,</span> <span class="s2">"sypd"</span><span class="p">)</span>
-    <span class="o">.</span><span class="n">to_dicts</span><span class="p">(),</span>
+    <span class="s2">"Runs not plotted:"</span><span class="p">,</span>
+    <span class="n">runs</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="o">~</span><span class="n">runs</span><span class="p">[</span><span class="s2">"included"</span><span class="p">],</span> <span class="s2">"excluded_reason"</span><span class="p">]</span><span class="o">.</span><span class="n">value_counts</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(),</span>
 <span class="p">)</span>
 
-<span class="c1"># Ensure revision columns exist even in empty-data scenarios</span>
-<span class="k">for</span> <span class="n">repo_name</span> <span class="ow">in</span> <span class="n">GITHUB_REPOS</span><span class="p">:</span>
-    <span class="n">rev_col</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">repo_name</span><span class="si">}</span><span class="s2">_rev"</span>
-    <span class="k">if</span> <span class="n">rev_col</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
-        <span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">with_columns</span><span class="p">(</span><span class="n">pl</span><span class="o">.</span><span class="n">lit</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">pl</span><span class="o">.</span><span class="n">Utf8</span><span class="p">)</span><span class="o">.</span><span class="n">alias</span><span class="p">(</span><span class="n">rev_col</span><span class="p">))</span>
-
-<span class="c1"># Compute diff URLs relative to PREVIOUS PLOTTED POINT (non-null speedup),</span>
-<span class="c1"># then join those URLs back to the full dataframe by stable row id</span>
-<span class="n">pdf</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">to_pandas</span><span class="p">()</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"date"</span><span class="p">)</span><span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="n">pdf</span><span class="p">[</span><span class="s2">"__row_id"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">pdf</span><span class="p">))</span>
-<span class="n">plot_pdf</span> <span class="o">=</span> <span class="n">pdf</span><span class="p">[</span><span class="n">pdf</span><span class="p">[</span><span class="s2">"speedup"</span><span class="p">]</span><span class="o">.</span><span class="n">notna</span><span class="p">()]</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-
-<span class="k">for</span> <span class="n">repo_name</span><span class="p">,</span> <span class="n">gh_repo</span> <span class="ow">in</span> <span class="n">GITHUB_REPOS</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-    <span class="n">rev_col</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">repo_name</span><span class="si">}</span><span class="s2">_rev"</span>
-    <span class="n">diff_col</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">repo_name</span><span class="si">}</span><span class="s2">_diff_url"</span>
-    <span class="n">prev_rev</span> <span class="o">=</span> <span class="n">plot_pdf</span><span class="p">[</span><span class="n">rev_col</span><span class="p">]</span><span class="o">.</span><span class="n">shift</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
-    <span class="n">changed</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="p">(</span><span class="n">plot_pdf</span><span class="p">[</span><span class="n">rev_col</span><span class="p">]</span><span class="o">.</span><span class="n">notna</span><span class="p">())</span>
-        <span class="o">&amp;</span> <span class="p">(</span><span class="n">prev_rev</span><span class="o">.</span><span class="n">notna</span><span class="p">())</span>
-        <span class="o">&amp;</span> <span class="p">(</span><span class="n">plot_pdf</span><span class="p">[</span><span class="n">rev_col</span><span class="p">]</span> <span class="o">!=</span> <span class="n">prev_rev</span><span class="p">)</span>
-    <span class="p">)</span>
-    <span class="n">plot_pdf</span><span class="p">[</span><span class="n">diff_col</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
-    <span class="n">plot_pdf</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">changed</span><span class="p">,</span> <span class="n">diff_col</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="s2">"https://github.com/"</span>
-        <span class="o">+</span> <span class="n">gh_repo</span>
-        <span class="o">+</span> <span class="s2">"/compare/"</span>
-        <span class="o">+</span> <span class="n">prev_rev</span><span class="p">[</span><span class="n">changed</span><span class="p">]</span>
-        <span class="o">+</span> <span class="s2">"..."</span>
-        <span class="o">+</span> <span class="n">plot_pdf</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">changed</span><span class="p">,</span> <span class="n">rev_col</span><span class="p">]</span>
-    <span class="p">)</span>
-
-<span class="n">diff_cols</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">repo</span><span class="si">}</span><span class="s2">_diff_url"</span> <span class="k">for</span> <span class="n">repo</span> <span class="ow">in</span> <span class="n">GITHUB_REPOS</span><span class="p">]</span>
-<span class="n">plot_pdf</span><span class="p">[</span><span class="s2">"repos_changed"</span><span class="p">]</span> <span class="o">=</span> <span class="n">plot_pdf</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span>
-    <span class="k">lambda</span> <span class="n">row</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span>
-        <span class="p">[</span>
-            <span class="n">repo</span>
-            <span class="k">for</span> <span class="n">repo</span> <span class="ow">in</span> <span class="n">GITHUB_REPOS</span>
-            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">repo</span><span class="si">}</span><span class="s2">_diff_url"</span><span class="p">],</span> <span class="nb">str</span><span class="p">)</span>
-            <span class="ow">and</span> <span class="n">row</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">repo</span><span class="si">}</span><span class="s2">_diff_url"</span><span class="p">]</span>
-        <span class="p">]</span>
-    <span class="p">),</span>
-    <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
-<span class="p">)</span>
-
-<span class="c1"># Hover text shows only repo names (not links).</span>
-<span class="n">plot_pdf</span><span class="p">[</span><span class="s2">"hover_repo_changes"</span><span class="p">]</span> <span class="o">=</span> <span class="n">plot_pdf</span><span class="p">[</span><span class="s2">"repos_changed"</span><span class="p">]</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span>
-    <span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="s2">"No repo revision changes vs previous plotted point"</span>
-    <span class="k">if</span> <span class="n">s</span> <span class="o">==</span> <span class="s2">"None"</span>
-    <span class="k">else</span> <span class="sa">f</span><span class="s2">"Repos changed: </span><span class="si">{</span><span class="n">s</span><span class="si">}</span><span class="s2">"</span>
-<span class="p">)</span>
-<span class="n">plot_pdf</span><span class="p">[</span><span class="s2">"percent_change"</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
-    <span class="n">plot_pdf</span><span class="p">[</span><span class="s2">"speedup"</span><span class="p">]</span><span class="o">.</span><span class="n">div</span><span class="p">(</span><span class="n">plot_pdf</span><span class="p">[</span><span class="s2">"speedup"</span><span class="p">]</span><span class="o">.</span><span class="n">shift</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="mf">1.0</span><span class="p">)</span><span class="o">.</span><span class="n">mul</span><span class="p">(</span><span class="mf">100.0</span><span class="p">)</span>
-<span class="p">)</span>
-
-<span class="n">pdf</span> <span class="o">=</span> <span class="n">pdf</span><span class="o">.</span><span class="n">merge</span><span class="p">(</span>
-    <span class="n">plot_pdf</span><span class="p">[[</span><span class="s2">"__row_id"</span><span class="p">,</span> <span class="o">*</span><span class="n">diff_cols</span><span class="p">,</span> <span class="s2">"repos_changed"</span><span class="p">]],</span>
-    <span class="n">on</span><span class="o">=</span><span class="s2">"__row_id"</span><span class="p">,</span>
-    <span class="n">how</span><span class="o">=</span><span class="s2">"left"</span><span class="p">,</span>
-<span class="p">)</span>
-<span class="n">pdf</span> <span class="o">=</span> <span class="n">pdf</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"__row_id"</span><span class="p">])</span>
-
-<span class="n">df</span> <span class="o">=</span> <span class="n">pl</span><span class="o">.</span><span class="n">from_pandas</span><span class="p">(</span><span class="n">pdf</span><span class="p">)</span>
-
-<span class="nb">print</span><span class="p">(</span><span class="n">df</span><span class="p">)</span>
-
-<span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"results"</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="n">df</span><span class="o">.</span><span class="n">write_csv</span><span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"results/amip.csv"</span><span class="p">)</span>
-
-<span class="c1"># Export markdown table</span>
-<span class="n">latest_plot_pdf</span> <span class="o">=</span> <span class="n">plot_pdf</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"date"</span><span class="p">,</span> <span class="n">ascending</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">15</span><span class="p">)</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+<span class="c1"># Export markdown table of the latest plotted runs</span>
 <span class="n">md_lines</span> <span class="o">=</span> <span class="p">[</span>
-    <span class="s2">"| Date | Speedup | Change | Repo diffs |"</span><span class="p">,</span>
-    <span class="s2">"|---|---:|---:|---|"</span><span class="p">,</span>
+    <span class="s2">"| Date | Speedup | Change | Build | Log | Repo diffs |"</span><span class="p">,</span>
+    <span class="s2">"|---|---:|---:|---|---|---|"</span><span class="p">,</span>
 <span class="p">]</span>
-<span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">latest_plot_pdf</span><span class="o">.</span><span class="n">iterrows</span><span class="p">():</span>
-    <span class="n">links</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">for</span> <span class="n">repo_name</span> <span class="ow">in</span> <span class="n">GITHUB_REPOS</span><span class="p">:</span>
-        <span class="n">url</span> <span class="o">=</span> <span class="n">row</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">repo_name</span><span class="si">}</span><span class="s2">_diff_url"</span><span class="p">]</span>
-        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">url</span><span class="p">:</span>
-            <span class="n">links</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[</span><span class="si">{</span><span class="n">repo_name</span><span class="si">}</span><span class="s2">](</span><span class="si">{</span><span class="n">url</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
-    <span class="n">repo_diff</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">links</span><span class="p">)</span> <span class="k">if</span> <span class="n">links</span> <span class="k">else</span> <span class="s2">""</span>
+<span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">plot_df</span><span class="o">.</span><span class="n">sort_values</span><span class="p">(</span><span class="s2">"date"</span><span class="p">,</span> <span class="n">ascending</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">15</span><span class="p">)</span><span class="o">.</span><span class="n">iterrows</span><span class="p">():</span>
+    <span class="n">links</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="sa">f</span><span class="s2">"[</span><span class="si">{</span><span class="n">repo</span><span class="si">}</span><span class="s2">](</span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="sa">f</span><span class="s1">'</span><span class="si">{</span><span class="n">repo</span><span class="si">}</span><span class="s1">_diff_url'</span><span class="p">]</span><span class="si">}</span><span class="s2">)"</span>
+        <span class="k">for</span> <span class="n">repo</span> <span class="ow">in</span> <span class="n">REPOS</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">repo</span><span class="si">}</span><span class="s2">_diff_url"</span><span class="p">],</span> <span class="nb">str</span><span class="p">)</span>
+    <span class="p">]</span>
     <span class="n">pct_change</span> <span class="o">=</span> <span class="n">row</span><span class="p">[</span><span class="s2">"percent_change"</span><span class="p">]</span>
-    <span class="k">if</span> <span class="n">pct_change</span> <span class="o">==</span> <span class="n">pct_change</span><span class="p">:</span>
-        <span class="n">rounded_pct_change</span> <span class="o">=</span> <span class="nb">round</span><span class="p">(</span><span class="n">pct_change</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
-        <span class="n">pct_change_text</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="s2">""</span> <span class="k">if</span> <span class="n">rounded_pct_change</span> <span class="o">==</span> <span class="mi">0</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">rounded_pct_change</span><span class="si">:</span><span class="s2">+.1f</span><span class="si">}</span><span class="s2">%"</span>
-        <span class="p">)</span>
-    <span class="k">else</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">pd</span><span class="o">.</span><span class="n">isna</span><span class="p">(</span><span class="n">pct_change</span><span class="p">):</span>
         <span class="n">pct_change_text</span> <span class="o">=</span> <span class="s2">"None"</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">rounded</span> <span class="o">=</span> <span class="nb">round</span><span class="p">(</span><span class="n">pct_change</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="n">pct_change_text</span> <span class="o">=</span> <span class="s2">""</span> <span class="k">if</span> <span class="n">rounded</span> <span class="o">==</span> <span class="mi">0</span> <span class="k">else</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">rounded</span><span class="si">:</span><span class="s2">+.1f</span><span class="si">}</span><span class="s2">%"</span>
+    <span class="k">if</span> <span class="n">pd</span><span class="o">.</span><span class="n">notna</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"buildkite_build"</span><span class="p">]):</span>
+        <span class="n">build</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"[#</span><span class="si">{</span><span class="nb">int</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s1">'buildkite_build'</span><span class="p">])</span><span class="si">}</span><span class="s2">](</span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'buildkite_url'</span><span class="p">]</span><span class="si">}</span><span class="s2">)"</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">build</span> <span class="o">=</span> <span class="n">row</span><span class="p">[</span><span class="s2">"run_from"</span><span class="p">]</span>
     <span class="n">md_lines</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
         <span class="sa">f</span><span class="s2">"| </span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'date'</span><span class="p">]</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s1">'%Y-%m-</span><span class="si">%d</span><span class="s1">'</span><span class="p">)</span><span class="si">}</span><span class="s2"> | "</span>
-        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'speedup'</span><span class="p">]</span><span class="si">:</span><span class="s2">.6f</span><span class="si">}</span><span class="s2"> | </span><span class="si">{</span><span class="n">pct_change_text</span><span class="si">}</span><span class="s2"> | </span><span class="si">{</span><span class="n">repo_diff</span><span class="si">}</span><span class="s2"> |"</span>
+        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'speedup'</span><span class="p">]</span><span class="si">:</span><span class="s2">.6f</span><span class="si">}</span><span class="s2"> | </span><span class="si">{</span><span class="n">pct_change_text</span><span class="si">}</span><span class="s2"> | </span><span class="si">{</span><span class="n">build</span><span class="si">}</span><span class="s2"> | "</span>
+        <span class="sa">f</span><span class="s2">"[log](</span><span class="si">{</span><span class="n">row</span><span class="p">[</span><span class="s1">'log_url'</span><span class="p">]</span><span class="si">}</span><span class="s2">) | </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">links</span><span class="p">)</span><span class="si">}</span><span class="s2"> |"</span>
     <span class="p">)</span>
 
 <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"results/amip-repo-diff-links.md"</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
     <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">md_lines</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
 
-<span class="n">fig</span><span class="p">:</span> <span class="n">Figure</span> <span class="o">=</span> <span class="n">plot_pdf</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span>
+<span class="n">fig</span><span class="p">:</span> <span class="n">Figure</span> <span class="o">=</span> <span class="n">plot_df</span><span class="o">.</span><span class="n">plot</span><span class="p">(</span>
     <span class="n">x</span><span class="o">=</span><span class="s2">"date"</span><span class="p">,</span>
     <span class="n">y</span><span class="o">=</span><span class="s2">"speedup"</span><span class="p">,</span>
     <span class="n">title</span><span class="o">=</span><span class="s2">"Flagship AMIP benchmark (16 horiz. elem.)"</span><span class="p">,</span>
     <span class="n">backend</span><span class="o">=</span><span class="s2">"plotly"</span><span class="p">,</span>
 <span class="p">)</span>  <span class="c1"># type: ignore</span>
 
-<span class="c1"># Use lines and markers; hover notes changed repos only</span>
+<span class="c1"># Use lines and markers; hover notes the build and changed repos</span>
+<span class="n">build_text</span> <span class="o">=</span> <span class="n">plot_df</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span>
+    <span class="k">lambda</span> <span class="n">r</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"Build #</span><span class="si">{</span><span class="nb">int</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="s1">'buildkite_build'</span><span class="p">])</span><span class="si">}</span><span class="s2">"</span>
+    <span class="k">if</span> <span class="n">pd</span><span class="o">.</span><span class="n">notna</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="s2">"buildkite_build"</span><span class="p">])</span>
+    <span class="k">else</span> <span class="sa">f</span><span class="s2">"Run from </span><span class="si">{</span><span class="n">r</span><span class="p">[</span><span class="s1">'run_from'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+    <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">repos_text</span> <span class="o">=</span> <span class="n">plot_df</span><span class="p">[</span><span class="s2">"repos_changed"</span><span class="p">]</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span>
+    <span class="k">lambda</span> <span class="n">s</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"Repos changed: </span><span class="si">{</span><span class="n">s</span><span class="si">}</span><span class="s2">"</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">s</span>
+    <span class="k">else</span> <span class="s2">"No repo revision changes vs previous plotted point"</span>
+<span class="p">)</span>
 <span class="n">fig</span><span class="o">.</span><span class="n">update_traces</span><span class="p">(</span>
     <span class="n">mode</span><span class="o">=</span><span class="s2">"lines+markers"</span><span class="p">,</span>
-    <span class="n">customdata</span><span class="o">=</span><span class="n">plot_pdf</span><span class="p">[[</span><span class="s2">"hover_repo_changes"</span><span class="p">,</span> <span class="s2">"sypd"</span><span class="p">]],</span>
+    <span class="n">customdata</span><span class="o">=</span><span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">repos_text</span><span class="p">,</span> <span class="n">plot_df</span><span class="p">[</span><span class="s2">"sypd"</span><span class="p">],</span> <span class="n">build_text</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">),</span>
     <span class="n">hovertemplate</span><span class="o">=</span><span class="p">(</span>
         <span class="s2">"Date: %</span><span class="si">{x}</span><span class="s2">&lt;br&gt;"</span>
         <span class="s2">"Speedup: %</span><span class="si">{y:.3f}</span><span class="s2">&lt;br&gt;"</span>
         <span class="s2">"SYPD: %</span><span class="si">{customdata[1]}</span><span class="s2">&lt;br&gt;"</span>
+        <span class="s2">"%</span><span class="si">{customdata[2]}</span><span class="s2">&lt;br&gt;"</span>
         <span class="s2">"%</span><span class="si">{customdata[0]}</span><span class="s2">&lt;extra&gt;&lt;/extra&gt;"</span>
     <span class="p">),</span>
 <span class="p">)</span>
 <span class="n">fig</span><span class="o">.</span><span class="n">update_layout</span><span class="p">(</span><span class="n">yaxis_title</span><span class="o">=</span><span class="s2">"Speedup"</span><span class="p">,</span> <span class="n">xaxis_title</span><span class="o">=</span><span class="s2">"Date"</span><span class="p">)</span>
 
-<span class="c1"># Save as PNG and JSON</span>
 <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"figures"</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="n">fig</span><span class="o">.</span><span class="n">write_json</span><span class="p">(</span><span class="n">ROOT</span> <span class="o">/</span> <span class="s2">"figures/amip-speedup.json"</span><span class="p">)</span>
 <span class="n">fig</span>
@@ -8264,56 +7667,7 @@ a.anchor-link {
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Runs excluded for a non-standard t_end: [{'date': datetime.datetime(2026, 11, 20, 18, 48, 10, 703000, tzinfo=zoneinfo.ZoneInfo(key='UTC')), 't_end': '2hours', 'sypd': 0.13134517276646712}, {'date': datetime.datetime(2026, 11, 23, 18, 18, 10, 576000, tzinfo=zoneinfo.ZoneInfo(key='UTC')), 't_end': '2hours', 'sypd': 0.13501562761530098}]
-</pre>
-</div>
-</div>
-<div class="jp-OutputArea-child">
-<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
-<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>shape: (270, 21)
-┌────────────┬───────────┬──────────┬──────────┬───┬───────────┬───────────┬───────────┬───────────┐
-│ date       ┆ run_from  ┆ sypd     ┆ t_end    ┆ … ┆ ClimaTime ┆ RRTMGP_di ┆ Thermodyn ┆ repos_cha │
-│ ---        ┆ ---       ┆ ---      ┆ ---      ┆   ┆ steppers_ ┆ ff_url    ┆ amics_dif ┆ nged      │
-│ datetime[μ ┆ str       ┆ f64      ┆ str      ┆   ┆ diff_url  ┆ ---       ┆ f_url     ┆ ---       │
-│ s, UTC]    ┆           ┆          ┆          ┆   ┆ ---       ┆ str       ┆ ---       ┆ f64       │
-│            ┆           ┆          ┆          ┆   ┆ str       ┆           ┆ str       ┆           │
-╞════════════╪═══════════╪══════════╪══════════╪═══╪═══════════╪═══════════╪═══════════╪═══════════╡
-│ 2025-10-15 ┆ calkit    ┆ null     ┆ null     ┆ … ┆ null      ┆ null      ┆ null      ┆ null      │
-│ 00:00:00   ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ UTC        ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ 2025-11-01 ┆ calkit    ┆ 0.069659 ┆ 1200secs ┆ … ┆ null      ┆ null      ┆ null      ┆ 0.0       │
-│ 00:00:00   ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ UTC        ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ 2025-11-02 ┆ calkit    ┆ 0.069698 ┆ 1200secs ┆ … ┆ null      ┆ null      ┆ null      ┆ 1.0       │
-│ 00:00:00   ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ UTC        ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ 2025-11-03 ┆ calkit    ┆ 0.054227 ┆ 1200secs ┆ … ┆ null      ┆ null      ┆ null      ┆ 0.0       │
-│ 00:00:00   ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ UTC        ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ 2025-11-04 ┆ calkit    ┆ 0.069714 ┆ 1200secs ┆ … ┆ null      ┆ null      ┆ null      ┆ 0.0       │
-│ 00:00:00   ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ UTC        ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ …          ┆ …         ┆ …        ┆ …        ┆ … ┆ …         ┆ …         ┆ …         ┆ …         │
-│ 2026-12-02 ┆ buildkite ┆ null     ┆ 1200secs ┆ … ┆ null      ┆ null      ┆ null      ┆ null      │
-│ 01:01:11.0 ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ 82 UTC     ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ 2026-12-02 ┆ buildkite ┆ 0.331176 ┆ 1200secs ┆ … ┆ null      ┆ https://g ┆ https://g ┆ 6.0       │
-│ 01:37:10.5 ┆           ┆          ┆          ┆   ┆           ┆ ithub.com ┆ ithub.com ┆           │
-│ 01 UTC     ┆           ┆          ┆          ┆   ┆           ┆ /CliMA/RR ┆ /CliMA/Th ┆           │
-│            ┆           ┆          ┆          ┆   ┆           ┆ TMG…      ┆ erm…      ┆           │
-│ 2026-12-02 ┆ buildkite ┆ 0.303438 ┆ 1200secs ┆ … ┆ null      ┆ null      ┆ https://g ┆ 3.0       │
-│ 16:59:10.7 ┆           ┆          ┆          ┆   ┆           ┆           ┆ ithub.com ┆           │
-│ 37 UTC     ┆           ┆          ┆          ┆   ┆           ┆           ┆ /CliMA/Th ┆           │
-│            ┆           ┆          ┆          ┆   ┆           ┆           ┆ erm…      ┆           │
-│ 2026-12-03 ┆ buildkite ┆ 0.261363 ┆ 1200secs ┆ … ┆ null      ┆ null      ┆ https://g ┆ 4.0       │
-│ 01:01:11.1 ┆           ┆          ┆          ┆   ┆           ┆           ┆ ithub.com ┆           │
-│ 83 UTC     ┆           ┆          ┆          ┆   ┆           ┆           ┆ /CliMA/Th ┆           │
-│            ┆           ┆          ┆          ┆   ┆           ┆           ┆ erm…      ┆           │
-│ 2026-12-04 ┆ buildkite ┆ 0.264171 ┆ 1200secs ┆ … ┆ null      ┆ null      ┆ null      ┆ 2.0       │
-│ 01:01:31.5 ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-│ 31 UTC     ┆           ┆          ┆          ┆   ┆           ┆           ┆           ┆           │
-└────────────┴───────────┴──────────┴──────────┴───┴───────────┴───────────┴───────────┴───────────┘
+<pre>Runs not plotted: {'no log stored': 51, 'no SYPD printed (job failed)': 22, 'no SYPD printed (job canceled)': 14, 'no SYPD printed': 6, 'non-standard t_end (2hours)': 2}
 </pre>
 </div>
 </div>

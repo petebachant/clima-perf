@@ -315,6 +315,22 @@ pipeline:
         - path: data/julia-downloads
           storage: git
           delete_before_run: false
+    collect-amip-runs:
+      description: >
+        Collect every flagship AMIP run (Calkit's own and the mirrored
+        nightly Buildkite jobs) into results/amip.csv: SYPD and speedup,
+        whether it's plotted and why not, its Buildkite build and log
+        links, the revision of each tracked package, and compare links
+        for the packages that changed since the previous plotted run.
+      kind: python-script
+      script_path: scripts/collect-amip-runs.py
+      environment: analyze
+      inputs:
+        - runs/amip
+        - buildkite
+      outputs:
+        - path: results/amip.csv
+          storage: git
     analyze:
       kind: jupyter-notebook
       environment: analyze
@@ -322,11 +338,8 @@ pipeline:
       html_storage: git
       executed_ipynb_storage: git
       inputs:
-        - runs/amip
-        - buildkite
+        - results/amip.csv
       outputs:
-        - path: results/amip.csv
-          storage: git
         - path: results/amip-repo-diff-links.md
           storage: git
         - path: figures/amip-speedup.json
@@ -988,10 +1001,12 @@ datasets:
       servers' rolling 31-day window starting 2026-10-04.
     stage: fetch-julia-downloads
   - path: results/amip.csv
-    title: Flagship AMIP benchmark results
-    description: Results from the flagship AMIP benchmark (16 horiz. elem.) over
-      time.
-    stage: analyze
+    title: Flagship AMIP benchmark runs
+    description: >
+      One row per flagship AMIP benchmark (16 horiz. elem.) run behind
+      figures/amip-speedup.json, including runs left out of it and why,
+      with Buildkite build and log links and per-package diff links.
+    stage: collect-amip-runs
   - path: results/external-citations.csv
     title: External citation events
     description: One row per external citing work (OpenAlex), tagged with the

@@ -209,11 +209,11 @@ stages:
           persist: true
     desc: Automatically generated from the 'fetch-julia-downloads' stage in
       calkit.yaml. Changes made here will be overwritten.
-  analyze:
-    cmd: calkit nb execute --environment analyze --no-check --to html
-      "notebooks/analyze.ipynb"
+  collect-amip-runs:
+    cmd: calkit xenv -n analyze --no-check -- python
+      scripts/collect-amip-runs.py
     deps:
-      - .calkit/notebooks/cleaned/notebooks/analyze.ipynb
+      - scripts/collect-amip-runs.py
       - runs/amip
       - buildkite
       - .calkit/env-locks/analyze
@@ -221,6 +221,16 @@ stages:
       - results/amip.csv:
           cache: false
           persist: false
+    desc: Automatically generated from the 'collect-amip-runs' stage in
+      calkit.yaml. Changes made here will be overwritten.
+  analyze:
+    cmd: calkit nb execute --environment analyze --no-check --to html
+      "notebooks/analyze.ipynb"
+    deps:
+      - .calkit/notebooks/cleaned/notebooks/analyze.ipynb
+      - results/amip.csv
+      - .calkit/env-locks/analyze
+    outs:
       - results/amip-repo-diff-links.md:
           cache: false
           persist: false
