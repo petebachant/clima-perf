@@ -241,10 +241,20 @@ def calkit_run_rows() -> list[dict]:
 
 
 def buildkite_rows() -> list[dict]:
-    rows = []
-    for job_fpath in sorted(glob.glob(str(ROOT / "buildkite/*.json"))):
+    # A job can be stored more than once if its build was retried and the
+    # file was named by the build's finish time, so keep only the copy from
+    # the latest build finish.
+    jobs = {}
+    for job_fpath in glob.glob(str(ROOT / "buildkite/*.json")):
         with open(job_fpath) as f:
             job = json.load(f)
+        prev = jobs.get(job["id"])
+        if prev is None or (job.get("build_finished_at") or "") > (
+            prev[1].get("build_finished_at") or ""
+        ):
+            jobs[job["id"]] = (job_fpath, job)
+    rows = []
+    for job_fpath, job in sorted(jobs.values()):
         run_date = parse_iso_datetime(job["created_at"])
         log_txt = job.get("raw_log_txt") or ""
         log_lines = log_txt.split("\n")
