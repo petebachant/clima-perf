@@ -7,6 +7,21 @@ does, from the Julia registry. Accounts count once per package however many
 repos they have, so one lab with ten experiment repos doesn't outweigh ten
 labs.
 
+This measures use of a package for what it does on its own, so a package
+listed alongside a higher-level CliMA package that already depends on it,
+directly or not, doesn't count: a repo listing ClimaAtmos and ClimaCore
+counts for ClimaAtmos only, and one listing ClimaOcean and Oceananigans for
+ClimaOcean only. That's judged per Project.toml, so a repo with one
+environment using Oceananigans alone and another using ClimaOcean counts for
+both, and against what each package's latest registered version depends on
+(fetch-registry's clima-deps.json). A registered package is judged by every
+CliMA package any of its versions lists.
+
+A repo that's a copy of a CliMA package (its Project.toml declares the
+package's own UUID) counts once, for the package it copies, and only if it
+has commits of its own since it was copied; one with only the upstream
+history doesn't count at all.
+
 Each account gets one segment, from the first rule its public profile
 (company, bio, org description, blog, location) matches, unless
 data/adopter-labels.csv labels it by hand. Accounts that aren't outside
@@ -27,6 +42,10 @@ Writes:
 
 - ``results/external-adopters.csv``: one row per (outside account,
   package), set-aside accounts left out
+- ``results/external-dependents.csv``: one row per (outside repo, package)
+  counted, which analyze-engagement dates its new dependents from
+- ``results/dependent-listings.csv``: every listing found, counted or not,
+  with the reason, for auditing
 - ``results/adopter-accounts.csv``: one row per account, set-aside ones
   included, with its segment and the profile text that set it
 - ``results/adopters-summary.json``: headline counts
@@ -38,6 +57,7 @@ from __future__ import annotations
 import csv
 import json
 import re
+from collections import defaultdict
 from pathlib import Path
 
 import pandas as pd
@@ -46,6 +66,7 @@ import plotly.graph_objects as go
 ROOT = Path(__file__).resolve().parent.parent
 CODE = ROOT / "data" / "github-code-dependents"
 REGISTRY = ROOT / "data" / "julia-registry" / "dependents.jsonl"
+CLIMA_DEPS = ROOT / "data" / "julia-registry" / "clima-deps.json"
 MEMBERS = ROOT / "data" / "github" / "clima_members.json"
 LABELS = ROOT / "data" / "adopter-labels.csv"
 
@@ -131,35 +152,120 @@ def repo_name_from_url(url: str | None) -> str | None:
     return m.group(1) if m else None
 
 
-def load_uses(members: set[str]) -> pd.DataFrame:
-    """One row per (package, repo) with how it was found and when it was
-    added: the Project.toml commit that first listed the package, or the
-    registry version that first did."""
+def load_closure() -> dict[str, set[str]]:
+    """Every CliMA package each one depends on, directly or not."""
+    graph = {
+        p: set(v["deps"]) for p, v in json.loads(CLIMA_DEPS.read_text()).items()
+    }
+    closure: dict[str, set[str]] = {}
+
+    def reach(p: str) -> set[str]:
+        if p not in closure:
+            closure[p] = set()  # in case of a cycle
+            closure[p] = set().union(
+                *({q} | reach(q) for q in graph.get(p, ()))
+            )
+        return closure[p]
+
+    for p in graph:
+        reach(p)
+    return closure
+
+
+def comes_with(pkg: str, listed: set[str], closure: dict) -> list[str]:
+    """The other listed packages that already depend on ``pkg``."""
+    return sorted(q for q in listed if q != pkg and pkg in closure.get(q, ()))
+
+
+def code_listings(closure: dict) -> list[dict]:
+    """Each code search hit, with whether it counts and why."""
+    hits = read_jsonl(CODE / "hits.jsonl")
+    copies = {c["repo"]: c for c in read_jsonl(CODE / "copies.jsonl")}
+    listed = defaultdict(set)
+    for h in hits:
+        listed[(h["repo"], h["path"])].add(h["clima_package"])
+    rows = []
+    for h in hits:
+        pkg, repo, path = h["clima_package"], h["repo"], h["path"]
+        copy = copies.get(repo)
+        if copy:
+            copied = set(copy["copies"])
+            top = [
+                p for p in sorted(copied) if not comes_with(p, copied, closure)
+            ]
+            if not copy.get("own_commit_at"):
+                counted = False
+                why = f"copy of {', '.join(top)} with no commits of its own"
+            elif pkg in top and path in copy["copies"][pkg]:
+                counted, why = True, f"copy of {pkg} with commits of its own"
+            else:
+                counted, why = False, f"in a copy of {', '.join(top)}"
+        else:
+            above = comes_with(pkg, listed[(repo, path)], closure)
+            counted = not above
+            why = f"comes with {', '.join(above)}" if above else "on its own"
+        rows.append(
+            {
+                "source": "code search",
+                "package": pkg,
+                "repo": repo,
+                "path": path,
+                "counted": counted,
+                "why": why,
+            }
+        )
+    return rows
+
+
+def registry_listings(closure: dict) -> list[dict]:
+    """Each outside registered package's CliMA dependencies, with whether
+    each counts and why."""
+    deps = [
+        d
+        for d in read_jsonl(REGISTRY)
+        if not d.get("is_clima") and not d.get("is_affiliated")
+    ]
+    listed = defaultdict(set)
+    for d in deps:
+        listed[d["dependent_name"]].add(d["clima_package"])
+    rows = []
+    for d in deps:
+        repo = repo_name_from_url(d.get("dependent_repo"))
+        if not repo:
+            continue
+        above = comes_with(
+            d["clima_package"], listed[d["dependent_name"]], closure
+        )
+        rows.append(
+            {
+                "source": "registry",
+                "package": d["clima_package"],
+                "repo": repo,
+                "path": None,
+                "counted": not above,
+                "why": f"comes with {', '.join(above)}"
+                if above
+                else "on its own",
+                "added_at": str(d["first_seen_at"])[:10],
+            }
+        )
+    return rows
+
+
+def load_uses(listings: pd.DataFrame) -> pd.DataFrame:
+    """One row per (package, repo) that counts, with how it was found and
+    when it was added: the Project.toml commit that first listed the
+    package, or the registry version that first did."""
     added = {
         (a["clima_package"], a["repo"]): a["added_at"][:10]
         for a in read_jsonl(CODE / "added.jsonl")
     }
-    rows = [
-        {
-            "package": h["clima_package"],
-            "repo": h["repo"],
-            "source": "code search",
-            "added_at": added.get((h["clima_package"], h["repo"])),
-        }
-        for h in read_jsonl(CODE / "hits.jsonl")
+    df = listings[listings["counted"]].copy()
+    code = df["source"] == "code search"
+    df.loc[code, "added_at"] = [
+        added.get((p, r))
+        for p, r in zip(df.loc[code, "package"], df.loc[code, "repo"])
     ]
-    for d in read_jsonl(REGISTRY):
-        repo = repo_name_from_url(d.get("dependent_repo"))
-        if repo and not d.get("is_clima") and not d.get("is_affiliated"):
-            rows.append(
-                {
-                    "package": d["clima_package"],
-                    "repo": repo,
-                    "source": "registry",
-                    "added_at": str(d["first_seen_at"])[:10],
-                }
-            )
-    df = pd.DataFrame(rows)
     df = df[df["repo"].str.split("/").str[0].str.lower() != "clima"]
     df["repo_key"] = df["repo"].str.lower().str.removesuffix(".jl")
     return (
@@ -217,9 +323,11 @@ def make_figure(adopters: pd.DataFrame) -> go.Figure:
         barmode="stack",
         title="Who depends on CliMA packages outside CliMA"
         f"<br><sup>Distinct GitHub accounts ({n_accounts} in all) with a "
-        "repo listing the package as a direct dependency</sup>",
+        "repo listing the package as a direct dependency,<br>not counting "
+        "ones that come with a higher-level CliMA package it also lists"
+        "</sup>",
         height=220 + 22 * len(pivot),
-        margin=dict(t=90, b=120, l=20, r=40),
+        margin=dict(t=110, b=120, l=20, r=40),
         # Below the plot, so it doesn't crowd the two-line title
         legend=dict(
             orientation="h",
@@ -245,7 +353,9 @@ def main() -> None:
     }
     owners = {o["login"]: o for o in read_jsonl(CODE / "owners.jsonl")}
 
-    uses = load_uses(members)
+    closure = load_closure()
+    listings = pd.DataFrame(code_listings(closure) + registry_listings(closure))
+    uses = load_uses(listings)
     uses["login"] = [
         (repos.get(k) or {}).get("owner") or r.split("/")[0]
         for k, r in zip(uses["repo_key"], uses["repo"])
@@ -316,6 +426,15 @@ def main() -> None:
     accounts.sort_values(["segment", "login"]).to_csv(
         ROOT / "results" / "adopter-accounts.csv", index=False
     )
+    uses["segment"] = uses["login"].map(seg)
+    uses[uses["segment"].isin(SEGMENTS)][
+        ["package", "repo", "login", "segment", "sources", "added_at"]
+    ].sort_values(["package", "repo"]).to_csv(
+        ROOT / "results" / "external-dependents.csv", index=False
+    )
+    listings.drop(columns="added_at").sort_values(
+        ["repo", "path", "package", "source"], na_position="first"
+    ).to_csv(ROOT / "results" / "dependent-listings.csv", index=False)
 
     counted = adopters[adopters["segment"].isin(SEGMENTS)]
     acct = accounts[accounts["segment"].isin(SEGMENTS)]

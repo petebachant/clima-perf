@@ -18,6 +18,10 @@ This lets the analyzer plot quarterly *new* external dependents (grouped on
 
 The latest-run date (and total registry package count) is written to
 ``latest_run.json`` so the notebook can identify currently-active dependents.
+
+``clima-deps.json`` maps each tracked CliMA package to the CliMA packages its
+latest registered version depends on, which analyze-adopters uses to tell a
+package someone uses on its own from one that comes with a higher-level one.
 """
 
 from __future__ import annotations
@@ -132,6 +136,57 @@ def parse_registry(registry_path: Path) -> dict:
     }
 
 
+def parse_version(s: str) -> tuple[int, ...]:
+    """``0.43.2`` as a tuple; anything after a ``-`` or ``+`` is dropped."""
+    core = s.strip().split("+")[0].split("-")[0]
+    return tuple(int(x) for x in core.split(".") if x.isdigit())
+
+
+def in_range(version: tuple[int, ...], spec: str) -> bool:
+    """Whether ``version`` is in a registry range like ``0.31 - 0``.
+
+    Each bound is a version prefix: ``0.31 - 0`` means 0.31.0 or later
+    within 0.x, and a single ``0.96.4`` means that prefix alone.
+    """
+    if spec.strip() == "*":
+        return True
+    lo, _, hi = spec.partition("-")
+    lo = parse_version(lo)
+    hi = parse_version(hi) if hi.strip() else lo
+    return version[: len(lo)] >= lo and version[: len(hi)] <= hi
+
+
+def clima_deps_graph(registry_path: Path) -> dict:
+    """Each tracked CliMA package's hard CliMA dependencies, as of its
+    latest registered version.
+
+    Deps.toml covers every version, and packages drop dependencies over
+    time (ClimaAtmos stopped depending on RootSolvers after 0.27.4), so
+    only the ranges holding the newest non-yanked version count. Old names
+    (``ALIASES``) are skipped: the current package has its own entry.
+    """
+    uuids = tracked_uuids(registry_path)
+    registry = tomllib.loads((registry_path / "Registry.toml").read_text())
+    graph = {}
+    for uuid, (pkg, name) in uuids.items():
+        if name != pkg:
+            continue
+        pkg_dir = registry_path / registry["packages"][uuid]["path"]
+        versions = tomllib.loads((pkg_dir / "Versions.toml").read_text())
+        live = [v for v, meta in versions.items() if not meta.get("yanked")]
+        if not live:
+            continue
+        latest = max(live, key=parse_version)
+        deps = set()
+        deps_path = pkg_dir / "Deps.toml"
+        if deps_path.exists():
+            for spec, table in tomllib.loads(deps_path.read_text()).items():
+                if in_range(parse_version(latest), spec):
+                    deps |= {uuids[u][0] for u in table.values() if u in uuids}
+        graph[pkg] = {"version": latest, "deps": sorted(deps - {pkg})}
+    return dict(sorted(graph.items()))
+
+
 def read_jsonl(path: Path) -> list[dict]:
     if not path.exists():
         return []
@@ -237,6 +292,10 @@ def main() -> int:
             )
         print("→ Parsing registry for CliMA-package dependents...")
         summary = parse_registry(clone_path)
+        graph = clima_deps_graph(clone_path)
+        (OUT_DIR / "clima-deps.json").write_text(
+            json.dumps(graph, indent=2) + "\n"
+        )
 
         # Diff against the previous run: anything we see this run gets
         # last_seen_at bumped to today; anything new also gets first_seen_at.

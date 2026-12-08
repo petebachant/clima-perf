@@ -1,8 +1,8 @@
 """Count external engagement with CliMA's products over time.
 
-Reads the OpenAlex citations, GitHub activity, and outside dependents (from
-the Julia registry and GitHub code search) the fetch stages write, keeps only
-external events, and writes one event
+Reads the OpenAlex citations and GitHub activity the fetch stages write, and
+the outside dependents (from the Julia registry and GitHub code search)
+analyze-adopters counts, keeps only external events, and writes one event
 table per stream plus quarterly (all-time), monthly (last 24 months),
 and weekly GitHub (last 52 weeks) figures. Each figure includes the period
 in progress, drawn lighter, so it updates every day rather than only once a
@@ -86,8 +86,6 @@ def date_to_quarter(value) -> str | None:
 # Anything before 2018-Q1 is noise from old papers that predate the CliMA
 # packaging effort; the time-series axis is cropped to that floor.
 MIN_QUARTER = "2018-Q1"
-# analyze-adopters segments that aren't outside adoption
-ADOPTER_EXCLUDED = ["Internal", "Affiliated", "Copy"]
 
 
 # Bot accounts whose ``is_bot`` field is false on the GitHub API but which
@@ -151,91 +149,32 @@ def stacked_pivot(
     )
 
 
-def repo_key(url_or_name: str) -> str:
-    """``owner/name`` in lowercase without ``.jl``, from a URL or a name."""
-    key = url_or_name.strip().lower()
-    for prefix in (
-        "https://github.com/",
-        "http://github.com/",
-        "git@github.com:",
-    ):
-        key = key.removeprefix(prefix)
-    return key.removesuffix(".git").removesuffix("/").removesuffix(".jl")
-
-
 def load_new_dependents() -> pd.DataFrame:
     """One row per (CliMA package, outside repo that depends on it).
 
-    Registry dependents date from the first registry version listing the
-    package (fetch-registry), and GitHub repos from the commit that added it
-    to their Project.toml (fetch-code-dependents). A repo found both ways
-    counts once, at the earlier date. Accounts analyze-adopters sets aside
-    (CliMA's own org and members, spin-offs, and copies of CliMA repos)
-    don't count, so both sources leave out the same accounts.
+    Taken from analyze-adopters, so new dependents follow the same rules as
+    adopters: accounts it sets aside (CliMA's own org and members,
+    spin-offs, and copies of CliMA repos) don't count, a package that comes
+    with a higher-level CliMA package the repo also lists doesn't count, and
+    a copy of a package with commits of its own counts once, for that
+    package. Registry dependents date from the first registry version
+    listing the package, and GitHub repos from the commit that added it to
+    their Project.toml, but no earlier than the repo's creation on GitHub. A
+    repo found both ways counts once, at the earlier date.
     """
-    accounts = pd.read_csv(ROOT / "results" / "adopter-accounts.csv")
-    excluded = set(
-        accounts.loc[
-            accounts["segment"].isin(ADOPTER_EXCLUDED), "login"
-        ].str.lower()
-    )
-    rows = []
-    reg_path = DATA / "julia-registry" / "dependents.jsonl"
-    for line in reg_path.read_text().splitlines():
-        if not line.strip():
-            continue
-        d = json.loads(line)
-        if d.get("is_clima") or d.get("is_affiliated"):
-            continue
-        rows.append(
-            {
-                "clima_package": d["clima_package"],
-                "repo": d["dependent_repo"],
-                "key": repo_key(d["dependent_repo"]),
-                "added_at": str(d["first_seen_at"])[:10],
-                "source": "registry",
-            }
-        )
-    # A repo with history from before it was created on GitHub (imported,
-    # or copied with its commits) got the dependency when it was created
-    created = {}
-    repos_path = DATA / "github-code-dependents" / "repos.jsonl"
-    if repos_path.exists():
-        for line in repos_path.read_text().splitlines():
-            if line.strip():
-                r = json.loads(line)
-                created[r["full_name"]] = (r.get("created_at") or "")[:10]
-    added_path = DATA / "github-code-dependents" / "added.jsonl"
-    if added_path.exists():
-        for line in added_path.read_text().splitlines():
-            if not line.strip():
-                continue
-            d = json.loads(line)
-            rows.append(
-                {
-                    "clima_package": d["clima_package"],
-                    "repo": d["repo"],
-                    "key": repo_key(d["repo"]),
-                    "added_at": max(
-                        d["added_at"][:10], created.get(d["repo"], "")
-                    ),
-                    "source": "GitHub",
-                }
-            )
-    df = pd.DataFrame(rows)
-    if df.empty:
-        return df
-    df = df[~df["key"].str.split("/").str[0].isin(excluded)]
-    df = df.sort_values("added_at")
-    return (
-        df.groupby(["clima_package", "key"], as_index=False)
-        .agg(
-            repo=("repo", "first"),
-            added_at=("added_at", "first"),
-            source=("source", lambda s: " and ".join(sorted(set(s)))),
-        )
-        .drop(columns="key")
-    )
+    df = pd.read_csv(ROOT / "results" / "external-dependents.csv")
+    names = {"code search": "GitHub", "registry": "registry"}
+    return pd.DataFrame(
+        {
+            "clima_package": df["package"],
+            "repo": df["repo"],
+            "added_at": df["added_at"],
+            "source": [
+                " and ".join(sorted(names[x] for x in s.split(", ")))
+                for s in df["sources"]
+            ],
+        }
+    ).sort_values(["added_at", "clima_package", "repo"])
 
 
 def make_engagement_figure(

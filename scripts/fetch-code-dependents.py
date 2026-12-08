@@ -17,6 +17,8 @@ Data layout (everything under ``data/github-code-dependents/``)::
     added.jsonl   # clima_package, repo, path, added_at, added_sha
     repos.jsonl   # metadata for every repo with a hit, refreshed each run
     owners.jsonl  # public profile fields for each repo owner, refreshed
+    projects.jsonl  # each hit file's own name and uuid, fetched once
+    copies.jsonl  # repos holding a copy of a CliMA package, refreshed
 
 ``first_seen_at`` is when this pipeline first found the hit, not when the
 dependency was added. ``added.jsonl`` has that instead: for each (package,
@@ -27,6 +29,17 @@ per pair and kept, so only new pairs cost API calls. A file moved from
 elsewhere dates from its move. CliMA org repos are skipped here. CliMA
 members' own repos are kept in the hits and tagged internal downstream, but
 aren't dated.
+
+A repo can also be a copy of a CliMA package rather than a user of it, e.g.,
+someone's ClimaAtmos.jl that isn't a GitHub fork, so code search finds it. Its
+Project.toml files list everything the package does, which would make it look
+like a user of each. ``projects.jsonl`` keeps the ``name`` and ``uuid`` a hit
+file declares for its own project, and a repo with a file that declares a
+CliMA package's UUID goes in ``copies.jsonl`` with ``own_commit_at``, its
+newest commit dated more than a day after the repo was created on GitHub.
+Copied history keeps its original dates, so a copy with no such commit has no
+changes of its own. Both skip CliMA members and affiliated orgs, like the
+dating.
 """
 
 from __future__ import annotations
@@ -37,6 +50,8 @@ import json
 import subprocess
 import sys
 import time
+import tomllib
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -167,6 +182,95 @@ def date_added(repo: str, path: str, uuid: str) -> dict | None:
     return {"added_sha": commits[lo][0], "added_at": commits[lo][1]}
 
 
+def own_project(repo: str, path: str) -> dict:
+    """The ``name`` and ``uuid`` a Project.toml declares for itself."""
+    res = gh_api(f"repos/{repo}/contents/{quote(path)}")
+    text = base64.b64decode(res.get("content", "")).decode(errors="replace")
+    try:
+        doc = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        doc = {}
+    return {"name": doc.get("name"), "uuid": doc.get("uuid")}
+
+
+def find_projects(log: dict, skip_owners: set[str]) -> int:
+    """Fill in ``projects.jsonl`` for hit files not read yet; returns
+    failures."""
+    path = OUT_DIR / "projects.jsonl"
+    known = {(r["repo"], r["path"]): r for r in read_jsonl(path)}
+    todo = sorted(
+        {
+            (repo, file)
+            for _, repo, file in log
+            if repo.split("/")[0] not in skip_owners
+        }
+        - set(known)
+    )
+    print(f"Reading {len(todo)} new Project.toml files")
+    n_failed = 0
+    for i, (repo, file) in enumerate(todo):
+        if i % 25 == 0 and core_remaining() < MIN_CORE_REMAINING:
+            print(
+                f"  WARN: API budget low; {len(todo) - i} left for next run",
+                file=sys.stderr,
+            )
+            break
+        try:
+            found = own_project(repo, file)
+        except subprocess.CalledProcessError as err:
+            # Gone from the default branch or the repo is private now;
+            # either way it can't be a copy we'd count
+            if "404" in (err.stderr or ""):
+                found = {"name": None, "uuid": None}
+            else:
+                tail = (err.stderr or "").strip().splitlines()[-1:]
+                print(f"  WARN: {repo} {file}: {tail}", file=sys.stderr)
+                n_failed += 1
+                continue
+        known[(repo, file)] = {"repo": repo, "path": file, **found}
+    write_jsonl(path, [known[k] for k in sorted(known)])
+    return n_failed
+
+
+def find_copies(uuids: dict[str, str], repo_meta: dict[str, dict]) -> None:
+    """Write ``copies.jsonl``: each repo with a Project.toml declaring a
+    CliMA package's UUID as its own, and its newest commit of its own."""
+    pkg_of = {u: p for p, u in uuids.items()}
+    copied: dict[str, dict[str, list[str]]] = {}
+    for r in read_jsonl(OUT_DIR / "projects.jsonl"):
+        pkg = pkg_of.get(r.get("uuid"))
+        if pkg:
+            copied.setdefault(r["repo"], {}).setdefault(pkg, []).append(
+                r["path"]
+            )
+    rows = []
+    print(f"Checking {len(copied)} copies of CliMA packages for changes")
+    for repo in sorted(copied):
+        created = (repo_meta.get(repo) or {}).get("created_at")
+        own = None
+        if created:
+            since = datetime.fromisoformat(created.replace("Z", "+00:00"))
+            since += timedelta(days=1)
+            try:
+                commits = gh_api(
+                    f"repos/{repo}/commits?per_page=1"
+                    f"&since={since.strftime('%Y-%m-%dT%H:%M:%SZ')}"
+                )
+                if commits:
+                    own = commits[0]["commit"]["committer"]["date"]
+            except subprocess.CalledProcessError:
+                pass  # gone or private; no changes we can see
+        rows.append(
+            {
+                "repo": repo,
+                "copies": {p: sorted(f) for p, f in copied[repo].items()},
+                "created_at": created,
+                "own_commit_at": own,
+            }
+        )
+    write_jsonl(OUT_DIR / "copies.jsonl", rows)
+
+
 def core_remaining() -> int:
     return gh_api("rate_limit")["resources"]["core"]["remaining"]
 
@@ -271,7 +375,9 @@ def main() -> int:
 
     members = set(json.loads(MEMBERS.read_text())["members"])
     uuids = {p["package"]: p["uuid"] for p in packages}
-    n_undated = date_dependencies(log, uuids, members | AFFILIATED_ORGS)
+    skip = members | AFFILIATED_ORGS
+    n_undated = date_dependencies(log, uuids, skip)
+    n_unread = find_projects(log, skip)
 
     # Metadata for every repo ever seen, so repos that dropped out of the
     # index still have a row
@@ -295,6 +401,7 @@ def main() -> int:
         repo_rows.append(row)
         owners.add(row["owner"])
     write_jsonl(OUT_DIR / "repos.jsonl", repo_rows)
+    find_copies(uuids, {r["full_name"]: r for r in repo_rows})
 
     old_owners = {r["login"]: r for r in read_jsonl(OUT_DIR / "owners.jsonl")}
     owner_rows = []
@@ -316,6 +423,9 @@ def main() -> int:
         return 1
     if n_undated:
         print(f"ERROR: dating failed for {n_undated} pairs", file=sys.stderr)
+        return 1
+    if n_unread:
+        print(f"ERROR: reading failed for {n_unread} files", file=sys.stderr)
         return 1
     print(
         f"✓ {n_found} hits this run, {len(log)} (package, repo, file) "

@@ -206,8 +206,9 @@ pipeline:
         both Deps.toml and WeakDeps.toml (package extensions), counting
         CLIMAParameters as ClimaParams. When what's tracked changes, it does
         a full-history clone and backfills first_seen_at for the newly
-        tracked dependents from git log; otherwise a shallow clone. Runs
-        once per UTC day.
+        tracked dependents from git log; otherwise a shallow clone. Also
+        writes clima-deps.json, the CliMA packages each CliMA package's
+        latest registered version depends on. Runs once per UTC day.
       kind: python-script
       script_path: scripts/fetch-registry.py
       environment: clima-data
@@ -246,8 +247,10 @@ pipeline:
         Search GitHub code for each CliMA package's UUID in Project.toml
         files to find repos that depend on it directly, including ones that
         aren't registered packages. Keeps a first/last-seen log of hits plus
-        each repo's metadata and its owner's public profile. Code search is
-        slow (10 requests a minute), so this runs weekly.
+        each repo's metadata and its owner's public profile, the name and
+        UUID each hit file declares for itself, and which repos are copies
+        of a CliMA package and whether they have commits of their own. Code
+        search is slow (10 requests a minute), so this runs weekly.
       kind: python-script
       script_path: scripts/fetch-code-dependents.py
       environment: clima-data
@@ -331,8 +334,8 @@ pipeline:
       description: >
         Count external engagement with CliMA's products per quarter: paper
         citations, GitHub stars, forks, issues, merged PRs, and discussions,
-        and outside repos newly depending on a CliMA package (Julia
-        registry or GitHub code search), excluding CliMA's own people,
+        and outside repos newly depending on a CliMA package (as
+        analyze-adopters counts them), excluding CliMA's own people,
         spin-offs run by CliMA developers, copies, and bots.
         Writes one event table per stream and
         figures/external-engagement.json (quarterly), plus monthly and weekly
@@ -345,9 +348,7 @@ pipeline:
         - scripts/clima_repos.py
         - data/github
         - data/openalex
-        - data/julia-registry
-        - data/github-code-dependents
-        - results/adopter-accounts.csv
+        - results/external-dependents.csv
       outputs:
         - path: figures/external-engagement.json
           storage: git
@@ -385,18 +386,26 @@ pipeline:
       description: >
         Count the GitHub accounts outside CliMA that list each CliMA package
         as a direct dependency (from code search and the Julia registry),
-        label each account by segment from its public profile or
-        data/adopter-labels.csv, and flag which are still active.
+        not counting a package that comes with a higher-level CliMA package
+        listed alongside it, and counting a copy of a package once, only if
+        it has commits of its own. Label each account by segment from its
+        public profile or data/adopter-labels.csv, and flag which are still
+        active.
       kind: python-script
       script_path: scripts/analyze-adopters.py
       environment: analyze
       inputs:
         - data/github-code-dependents
         - data/julia-registry/dependents.jsonl
+        - data/julia-registry/clima-deps.json
         - data/github/clima_members.json
         - data/adopter-labels.csv
       outputs:
         - path: results/external-adopters.csv
+          storage: git
+        - path: results/external-dependents.csv
+          storage: git
+        - path: results/dependent-listings.csv
           storage: git
         - path: results/adopter-accounts.csv
           storage: git
@@ -862,7 +871,8 @@ datasets:
       Weekly code-search log of Project.toml files outside the CliMA org
       that list a CliMA package by UUID, with first/last-seen dates, plus
       each repo's metadata and its owner's public profile (no names or
-      emails).
+      emails), the name and UUID each file declares for its own project,
+      and which repos are copies of a CliMA package.
     stage: fetch-code-dependents
   - path: data/openalex-overrides.csv
     title: OpenAlex ID overrides
@@ -893,7 +903,23 @@ datasets:
       such repo was created, and whether any of those repos was pushed to in
       the last 180 days. CliMA's org and members,
       spin-offs, and copies of CliMA repos are left out; they're in
-      results/adopter-accounts.csv with their segment.
+      results/adopter-accounts.csv with their segment. A package that comes
+      with a higher-level CliMA package the repo also lists doesn't count.
+    stage: analyze-adopters
+  - path: results/external-dependents.csv
+    title: External dependent repos by package
+    description: >
+      One row per (outside repo, CliMA package) that counts toward
+      adoption, with its account, segment, how it was found, and when it
+      started depending on the package.
+    stage: analyze-adopters
+  - path: results/dependent-listings.csv
+    title: Dependency listings and whether they count
+    description: >
+      Every CliMA package listing found, from code search (per
+      Project.toml) or the registry, with whether it counts toward adoption
+      and why not: it comes with a higher-level CliMA package listed
+      alongside it, or it's in a copy of a CliMA package.
     stage: analyze-adopters
   - path: results/adopter-accounts.csv
     title: Adopter accounts
@@ -984,7 +1010,9 @@ datasets:
       One row per (CliMA package, outside repo depending on it), from the
       Julia registry or GitHub code search, dated by the registry version
       or Project.toml commit that first listed the package. CliMA's own org
-      and members, spin-offs, and copies of CliMA repos aren't counted.
+      and members, spin-offs, and copies of CliMA repos aren't counted, nor
+      is a package that comes with a higher-level CliMA package the repo
+      also lists.
     stage: analyze-engagement
   - path: buildkite
     title: Buildkite flagship AMIP jobs
@@ -1316,11 +1344,12 @@ questions:
     answer: >
       Mostly {top}, and mostly academic ocean scientists. {n} GitHub accounts
       outside CliMA have a public repo listing a CliMA package as a direct
-      dependency, and {top_n} of them use {top}. {others} use some other
-      CliMA package, led by ones that come with ocean modeling, like
-      {second} ({second_n}). The atmosphere and land side of the Earth
-      system model has almost no outside users: {atmos} accounts depend on
-      ClimaAtmos directly, {land} on ClimaLand, and {coupler} on
+      dependency for its own sake, not counting packages that come with a
+      higher-level CliMA package listed alongside them, and {top_n} of them
+      use {top}. {others} use some other CliMA package, led by {second}
+      ({second_n}). The atmosphere and land side of the Earth system model
+      has almost no outside users: the accounts depending on them directly
+      number {atmos} for ClimaAtmos, {land} for ClimaLand, and {coupler} for
       ClimaCoupler. Of the {known} accounts whose profiles say who they
       are, {acad_pct}% are academic, then {labs} research labs or
       government, {cdr} climate tech or carbon removal groups, {oss}
