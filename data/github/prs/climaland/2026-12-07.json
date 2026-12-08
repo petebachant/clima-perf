@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 75,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "The `tr` and `twsa` diagnostics and the `LandModel` water budget (`conservation = true`) each add up surface and subsurface runoff themselves. They also differ in how they handle runoff models that don't have one or both of these components. This PR moves the sum into one function that handles every runoff model.\n\nHere's what's in the PR:\n\n- Add `Soil.Runoff.get_total_runoff(runoff_model, Y, p)`, which returns the total soil runoff (m/s) as a lazy broadcast and treats missing components as zero.\n- Use it in `tr`, `twsa`, and the water budget.\n- Test `get_total_runoff` with `TOPMODELRunoff`, `SurfaceRunoff`, and `NoRunoff`.\n- Expand the `LandModel` diagnostics test and the no-lake conservation test to run with all three runoff models.\n\nThis means that `twsa` and `conservation = true` now also work with `SurfaceRunoff` and `NoRunoff`. On main, the former throws a `MethodError` and the latter throws a `FieldError`.\n\nThis came out of the discussion in CliMA/ClimaCoupler.jl#2186 (though the coupler doesn't really need it).",
+    "changedFiles": 7,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-30T23:58:52Z",
+    "deletions": 27,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-07T21:18:08Z",
+    "number": 1991,
+    "title": "Add `get_total_runoff`"
+  }
+]

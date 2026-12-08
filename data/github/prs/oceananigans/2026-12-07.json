@@ -1,0 +1,95 @@
+[
+  {
+    "additions": 4,
+    "author": {
+      "id": "MDQ6VXNlcjMzNTQ3Njk3",
+      "is_bot": false,
+      "login": "simone-silvestri",
+      "name": "Simone Silvestri"
+    },
+    "body": "The extension and the testing has been moved to the ConservativeRegridding from version 0.2.24",
+    "changedFiles": 8,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABlupiMg",
+        "number": 6661,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6661"
+      }
+    ],
+    "createdAt": "2026-12-07T10:10:47Z",
+    "deletions": 125,
+    "labels": [],
+    "mergedAt": "2026-12-07T14:01:39Z",
+    "number": 6665,
+    "title": "Remove the CR extension"
+  },
+  {
+    "additions": 47,
+    "author": {
+      "id": "MDQ6VXNlcjkwNDM0Nzk0",
+      "is_bot": false,
+      "login": "awiteck",
+      "name": "Aidan Witeck"
+    },
+    "body": "Two gaps in reading output back, found reading a Zarr store written on a GPU from a CPU-only process:\n\n- `reconstruct_grid` (NetCDF) and `reconstruct_zarr_grid` materialized the file's positional arguments before the reader's `architecture` replaced the file's, so the stored `GPU()` was constructed first and failed where no GPU backend is loaded. The replacement now happens before materialization, through a helper shared by both readers.\n- `FieldTimeSeries(path, name)` and `set!` chose the reader by the path's extension, so a Zarr group inside a store (a directory such as `fields.zarr/outer`) could not be read even as a `ZarrPath`. A directory is now read as a Zarr store.\n\nTests added to `zarr_writer.jl` and `netcdf_writer.jl`.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 11,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-04T21:43:06Z",
+    "deletions": 18,
+    "labels": [],
+    "mergedAt": "2026-12-07T17:34:06Z",
+    "number": 6659,
+    "title": "Read a grid from a file written on another architecture, and a Zarr store from any directory"
+  },
+  {
+    "additions": 2,
+    "author": {
+      "id": "MDQ6VXNlcjc2NTc0MA==",
+      "is_bot": false,
+      "login": "giordano",
+      "name": "Mos\u00e8 Giordano"
+    },
+    "body": "On the CI machine we keep around thousands of build directories, because cancelled jobs are never cleaned up, which keeps their manifests alive forever ([example](https://buildkite.com/clima/oceananigans/builds/36742#01a24955-2784-44af-8d33-de29700399e9/L24)).  Add a step to forcibly delete directories older than 3 days\n\n> Each build copies the repository to\n> `$BUILDKITE_HOME/Oceananigans.jl-$BUILDKITE_BUILD_NUMBER` (about 3 GB\n> once the test and docs environments are instantiated), and only the\n> final clean-up step deletes it.  Canceled builds, such as PR builds\n> superseded by a newer push, never reach that step, so their directories\n> accumulate on the agents: they hold the manifests that `Pkg.gc()` keeps\n> reporting as active (1171 in build 36742) and an unbounded amount of\n> disk space.\n> \n> The clean-up step now also removes any such directory older than three\n> days, longer than any build can run.  The age uses the inode change\n> time: `rsync -a` copies the agent checkout's modification time onto the\n> new directory, so `-mmin` would match the directory of a build which is\n> still running.",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-07T12:25:39Z",
+    "deletions": 0,
+    "labels": [],
+    "mergedAt": "2026-12-07T23:22:19Z",
+    "number": 6666,
+    "title": "Remove build directories left behind by canceled Buildkite builds"
+  },
+  {
+    "additions": 22,
+    "author": {
+      "id": "MDQ6VXNlcjc2NTc0MA==",
+      "is_bot": false,
+      "login": "giordano",
+      "name": "Mos\u00e8 Giordano"
+    },
+    "body": "This is a mitigation for https://github.com/JuliaLang/julia/issues/65432, which causes a memory blow up during compilation of some kernels with Julia v1.14.  With this change, both Julia v1.13 and v1.14 use less memory than current `main` with v1.13 (but v1.14 still using slightly more than v1.13 after this change), so this seems to be worth it on its own right.  Outlining the error-throwing function is also a common pattern, that's what [`LightBoundsErrors.jl`](https://github.com/JuliaArrays/LightBoundsErrors.jl/blob/9f7898dec3ba4ae75eab374c7f87f2e6a4ce3f82/src/LightBoundsErrors.jl#L79) does (the package used by `FixedSizeArrays.jl` to throw bounds errors).\n\n> With forced bounds checks (`--check-bounds=yes`, as in the test suite), every `getindex`/`setindex!` of a `StaticStridesOffsetArray` ran three checks: the array's own, the one in `LinearIndices` behind `linear_index` (whose `@inbounds` is ignored), and the parent's. On Julia 1.14 a failing check throws through `Base._throw_boundserror_indices(A, I...)`, which takes the indices as separate arguments, so every index computed inside a kernel loop is used in its own loop exit. LLVM's LCSSA and Julia's GC lowering then take time and memory quadratic in the number of accesses in the kernel at -O0.\n> \n> `linear_index` now computes the column-major position with plain arithmetic: the indices are already checked, and the optimized code is the same. Our `checkbounds` throws with the tuple of indices, like Base did before 1.14.\n> \n> With the CPU CI flags (-O0, coverage, --check-bounds=yes), test/time_stepping/time_stepping.jl takes 183 s and 5.8 GB instead of 338 s and 14.0 GB on Julia 1.14.0-beta2, and 178 s and 4.9 GB instead of 220 s and 6.7 GB on Julia 1.13. Compiling the tracer tendency kernel of a hydrostatic model with an isopycnal skew-symmetric closure alone takes 17 s and 4.0 GB instead of 75 s and 11.8 GB on 1.14.",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T14:17:50Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "6575E6",
+        "description": "runs preconfigured benchamarks and spits out timing",
+        "id": "LA_kwDOCRy_aM8AAAAB-rZ-Sg",
+        "name": "benchmark performance"
+      }
+    ],
+    "mergedAt": "2026-12-07T23:23:27Z",
+    "number": 6641,
+    "title": "Compile bounds checks of `StaticStridesOffsetArray` indexing cheaply"
+  }
+]

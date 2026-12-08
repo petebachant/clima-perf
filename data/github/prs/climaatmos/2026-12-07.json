@@ -1,0 +1,77 @@
+[
+  {
+    "additions": 16,
+    "author": {
+      "id": "MDQ6VXNlcjYwMDQ5ODM3",
+      "is_bot": false,
+      "login": "nefrathenrici",
+      "name": "Nat Efrat-Henrici"
+    },
+    "body": "This PR reuses an existing `era5_init_<date>.nc` in `weather_model_data_path` instead of unconditionally re-running `to_z_levels_1d`, matching the cache check for `era5_init_processed_internal_<date>.nc`. Repeated runs in the same Julia process failed with `NetCDF error: Permission denied` because to_z_levels_1d tried to overwrite a file still open in `ClimaUtilities.FileReaders`, and fresh runs repeated ~3 to 4 min of interpolation.",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T20:22:29Z",
+    "deletions": 12,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-07T06:32:40Z",
+    "number": 5034,
+    "title": "Reuse an existing 1D-interpolated ERA5 IC file"
+  },
+  {
+    "additions": 152,
+    "author": {
+      "id": "MDQ6VXNlcjE3MDc1NTQ1",
+      "is_bot": false,
+      "login": "costachris",
+      "name": "Costa Christopoulos "
+    },
+    "body": "## Purpose\r\n\r\nCompute mslp with the ECMWF IFS sea-level pressure reduction (Trenberth et al. 1993), the method behind ERA5's msl, so it compares directly with ERA5.\r\n\r\n## Changes\r\n\r\n- The surface pressure is the lowest level's pressure plus a hydrostatic half cell. It is reduced from the model's own surface altitude.\r\n- The lowest-level temperature is extrapolated to the surface with 6.5 K/km and limited over warm (290.5 K) and cold (255 K) terrain. The gas constant is dry, as in the IFS.\r\n- mslp also works for dry models. Its standard name is now air_pressure_at_mean_sea_level.\r\n- Unit tests and a NEWS entry.\r\n\r\n## Effect\r\n\r\n- Ocean is unchanged.\r\n- The old reduction was biased high over cold ice sheets, by up to ~20 hPa over Greenland and Antarctica, and slightly low over warm terrain.\r\n- In a 3-day coupled run from ERA5 (2020-01-01), RMSE vs ERA5 msl is lower at every lead time. At 12 h it drops from 3.1 to 2.9 hPa globally, and at 24 h from 13.8 to 2.7 hPa over Greenland.\r\n- Tibet stays about +14 hPa high with either reduction. This is not the diagnostic: rebuilding the initial state offline reproduces the run's value. About half comes from how the initial pressure is moved from ERA5's surface onto the model's smoothed surface, which differs by up to 3 km. The rest is resolution: ERA5's own fields, coarsened to 2\u00b0, are about 12 hPa off ERA5 msl there.\r\n\r\n<img width=\"2400\" height=\"540\" alt=\"mslp_before_after_maps\" src=\"https://github.com/user-attachments/assets/02dc2c72-0706-4bf1-b1bd-0b389e66715a\" />\r\n\r\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-30T17:01:42Z",
+    "deletions": 33,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-07T17:37:51Z",
+    "number": 5022,
+    "title": "Reduce mslp to sea level with the ECMWF IFS method"
+  },
+  {
+    "additions": 1123,
+    "author": {
+      "id": "MDQ6VXNlcjE0MjkwNDQ1",
+      "is_bot": false,
+      "login": "sajjadazimi",
+      "name": "Sajjad Azimi"
+    },
+    "body": "## Purpose\n\nMake the PROPHET (prognostic EDMF) draft advection, the SGS mass flux onto the grid mean, and the grid-mean advection consistent, so that a scalar carried by the drafts alone stays in the drafts and does not leak into the environment. A new advection test checks this.\n\n## Changes\n\n**SGS mass flux** (`edmfx_sgs_flux.jl`)\n- The flux is now the transport by the subdomains minus the resolved transport of the grid-mean advection:\n  `F = \u03a3\u2c7c \u03c1\u0302a\u02b2 u\u00b3\u02b2 (\u03c7\u0302\u02b2 \u2212 \u03c7\u0302\u2070) + \u03c1\u0302 u\u00b3 (\u03c7\u0302\u2070 \u2212 \u03c7\u0302)`.\n  - The grid-mean advection is unchanged; together with `F` it equals exactly the draft flux plus the environment flux.\n  - `\u03c1\u0302a\u02b2 u\u00b3\u02b2` is the mass flux of the draft continuity equation (see below).\n- Draft values use `edmfx_upwinding` (default `first_order`), the reconstruction of the draft advection, separately for the two parts of the draft mass flux.\n- Environment and grid-mean values use `grid_mean_upwinding`. The flux therefore vanishes as the drafts vanish, and the grid mean keeps its scheme's accuracy.\n- Energy reconstructs `h \u2212 \u03a6 \u2212 p/\u03c1` in the subdomains and `e_tot \u2212 \u03a6` in the grid mean. This matches the grid-mean energy transport, which keeps `\u03a6` and `p` central.\n\n**Draft advection** (`updraft_mass_flux_advection`)\n- Draft scalars are advected vertically by the draft mass flux, `(\u2212\u2202(F \u03c7\u0302) + \u03c7 \u2202F) / \u03c1a\u02b2`.\n- Where the draft is thin, this is blended into the velocity form with the weight of `specific`.\n- The draft content then changes by exactly the flux the grid mean receives.\n- The mass flux upwinds the upward part of the draft velocity, `max(0, u\u2083\u02b2)`, and the non-negative part of the draft mass, `max(\u03c1a\u02b2, 0)`. A Newton iterate can overshoot to `u\u2083\u02b2 < 0` in a stagnant draft, or to `\u03c1a\u02b2 < 0` in an empty cell below a draft front. A flux from such a cell would carry draft scalar into a nearly empty neighbour with the weight `1/\u03c1a\u02b2`, thousands of times the velocity form. The Jacobian, which assumes an upward draft, does not damp such a flux.\n\n**One draft mass flux** (`updraft_\u03c1a_fluxes`)\n- The draft continuity equation, the draft scalar advection, and the SGS flux onto the grid mean all use the same flux: the upward part `max(0, u\u2083\u02b2)` of the draft's own velocity, upwinded from below, plus the horizontal wind's component across sloping levels, upwinded from its own side, both carrying `max(\u03c1a\u02b2, 0)`.\n- The draft mass, the draft scalars, and the grid mean therefore stay consistent at every Newton iterate, also over topography. The clipping keeps flux form, so the draft mass is conserved.\n\n**Upwinding options**\n- `grid_mean_upwinding` (default `vanleer_limiter`) replaces `energy_humidity_upwinding` and `tracer_upwinding`.\n- `edmfx_upwinding` (default `first_order`) replaces `edmfx_mse_humidity_upwinding`, `edmfx_tracer_upwinding`, and `edmfx_sgsflux_upwinding`.\n- Only `prognostic_edmfx_rico_column_2M` set the merged options differently; its passive tracers now use `vanleer_limiter`.\n\n**Jacobian** (`manual_sparse_jacobian.jl`)\n- SGS-flux blocks, including the `u\u2083`, `u\u2083\u02b2` and `\u03c1a\u02b2` blocks, use the shared draft mass flux and are linearized with:\n  - the draft taken as upward;\n  - the environment and grid-mean values upwinded with their own velocities `u\u00b3\u2070` and `u\u00b3`, first-order (central for `none`).\n\n  As in the residual, the resolved-flux terms then cancel as the drafts vanish. Otherwise anti-diffusive `(\u03c1e_tot, \u03c1e_tot)` and `(\u03c1e_tot, u\u2083)` blocks proportional to the grid-mean mass flux remain even with no draft.\n- The pressure derivatives of the environment energy enter the `(\u03c1e_tot, \u00b7)` blocks with `1/\u03c1\u2070 \u2212 1/\u03c1`, which vanishes with the drafts.\n- The `\u03c1a\u02b2` blocks (detrainment prefactor and `(\u03c1a\u02b2, u\u2083\u02b2)`) use the shared clipped flux.\n- The draft-advection diagonals upwind `max(\u03c1a\u02b2, 0)`, as the residual does.\n- The draft scalars have no `\u2202/\u2202\u03c1a\u02b2` blocks for the mass-flux advection. Where the draft rises into nearly empty cells, `\u03c1a\u02b2` grows by orders of magnitude within a stage, and a correction linearized about the old `\u03c1a\u02b2` overshoots by that factor. Without them, each Newton update of a draft scalar relaxes it toward the upwind value.\n- For the same reason, the `(\u03c7\u02b2, u\u2083\u02b2)` blocks are the derivative of the velocity form, without the factor `\u03c1a\u02b2` upwind over the cell's `\u03c1a\u02b2`, and they vanish where `u\u2083\u02b2 \u2264 0`, where the residual transports nothing.\n  - From an iterate with no upward flow into a nearly empty cell, the mass-flux derivative lets one Newton update push the draft scalars far past their upwind values.\n  - Once the flow exists, the diagonal, which keeps the mass-flux coefficient, limits the update. The residual is unchanged, so the converged solution is the same.\n- The finite-difference Jacobian unit test runs the grid mean with `first_order`, the scheme the SGS-flux Jacobian assumes for the environment. It compares the `(\u03c7\u02b2, u\u2083\u02b2)` blocks with the finite differences scaled by `\u03c1a\u02b2[i] / \u03c1a\u02b2[i \u2212 1]`, which turns the mass-flux derivative into the velocity form.\n- A new unit test checks that a negative draft velocity or draft mass transports no draft scalar, and that a downward draft velocity gives zero `(\u03c7\u02b2, u\u2083\u02b2)` blocks.\n\n**Newton warm start** (`initialize_implicit_problem.jl`)\n- The draft tracer predictor uses the mass-flux advection.\n- The `u\u2083` predictor is skipped when `advection_test` is set, because velocities are fixed there.\n\n**Test** (`prognostic_edmfx_adv_test_column`, new setup `UpdraftTracerAdvection`)\n- Total water at 350 K, so nothing condenses, in a sine-mode draft (`q\u2080 = 0.02`, peak area 0.5).\n- The draft moves at 1 m/s through a dry grid mean subsiding as `w = \u22120.2 sin(\u03c0z/H)` m/s.\n- Only advection and the SGS mass flux act.\n- Expected: the grid-mean total water equals the draft content and the environment stays dry.\n- Adds the `husen` diagnostic to the EDMF CI plots.\n\n## Results (advection test, `dt` = 120 s, ARS222, 2 Newton iterations)\n\n- Grid-mean `\u03c1q_tot` is conserved to 4 digits.\n- Environment `q_tot` stays in `[0, 0.0011 q\u2080]` and decays to `0.0001 q\u2080` by 1200 s.\n- The draft keeps about 99% of its content over 1200 s.\n\nThe reference counter is bumped to 492: results change for every `PrognosticEDMFX` configuration.\n\n## Main vs. this PR: advection test\n\n**Setup** (`prognostic_edmfx_adv_test_column`, new setup `UpdraftTracerAdvection`):\n- A single column, 4.2 km deep with 70 levels. It is dry apart from a sine mode of total water carried by one draft (`q\u2080 = 0.02`, peak area fraction 0.5).\n- The temperature is 350 K, so nothing condenses.\n- All velocities are fixed (`advection_test`): the draft rises at 1 m/s, and the grid mean subsides as `w = \u22120.2 sin(\u03c0z/H)` m/s.\n- Entrainment, detrainment and the area limiters are switched off. Only the grid-mean and draft advection and the SGS mass flux act.\n- In the exact solution, the water stays in the draft and the environment stays dry.\n- The numerics are `dt` = 120 s (draft CFL 2), ARS222, and 2 Newton iterations.\n- Main was run with only this test setup added, using its own discretization: velocity-form draft advection, `edmfx_sgsflux_upwinding = none`, and the SGS flux `\u03a3 \u03c1\u0302a (u\u00b3\u02e2 \u2212 u\u00b3)(\u03c7\u0302\u02e2 \u2212 \u03c7\u0302)` summed over the draft and the environment.\n\n<img width=\"1560\" height=\"1170\" alt=\"adv_main_vs_pr\" src=\"https://github.com/user-attachments/assets/5b3db123-2583-4db5-a2bd-e4ba49d69a75\" />\n\n(a, b) Environment water `\u03c1a\u2070q_t\u2070` [g m\u207b\u00b3] on main and with this PR; note the different colour scales. (c) Column environment water as a percent of total water, `\u222b\u03c1a\u2070q_t\u2070 dz / \u222b\u03c1q_t dz`.\n\n| t | main | this PR |\n|---|---|---|\n| 120 s | 11.87% | 0.25% |\n| 600 s | 26.77% | 0.06% |\n| 1200 s | 38.26% | 0.03% |\n\nGrid-mean water is conserved exactly in both runs, so on main the draft itself loses 38% of its water to the environment in 20 min, and the loss keeps growing. With this PR the environment peaks at 0.25% in the first step and decays afterwards. This small remainder comes from time discretization errors.\n\n## Notes\n\n- Passive tracers use explicit grid-mean advection; with Van Leer it includes the Courant factor. For them the split is exact only for `none` and `first_order`.\n- The `(\u03c1, \u00b7)` Jacobian blocks for the water flux into `\u03c1` are not included.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n\n\n\n\n\n",
+    "changedFiles": 32,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-04T03:29:05Z",
+    "deletions": 679,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-07T23:28:28Z",
+    "number": 5039,
+    "title": "Make the PROPHET SGS mass flux and draft advection consistent"
+  }
+]
