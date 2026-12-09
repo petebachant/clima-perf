@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 55,
+    "author": {
+      "id": "MDQ6VXNlcjQ2MDQ4Njk=",
+      "is_bot": false,
+      "login": "petebachant",
+      "name": "Pete Bachant"
+    },
+    "body": "From Claude:\n\n## Purpose\n\nWith `CLIMA_NAME_CUDA_KERNELS_FROM_STACK_TRACE` set, a kernel is named for the first stack frame outside of ClimaCore's loop machinery. Two kinds of kernels were named for something other than the line that launches them:\n\n- Every broadcast with an operator was named `copyto_by_slices__FILE_ClimaCore_jl_src_Operators_broadcast_jl_L310`, because `Operators.copyto_by_slices!` was not among the ignored functions. In an nsys profile of the ClimaAtmos AMIP target configuration, that one name covered broadcasts from many call sites, and about half of its time turned out to be a single broadcast in `predict_sgs_tracers!`, which took reading the source to find.\n- Every kernel launched in a function defined with `NVTX.@annotate` was named `<function>__NVTX`, with no file or line, because the file was read from the method, and `NVTX.@annotate` defines the method in its own `macro.jl`.\n\n## Content\n\n- `copyto_by_slices!` is ignored like `copyto!`, so operator broadcasts are named for their call sites.\n- The file and line come from the stack frames instead of the method. On Julia 1.13, the line of a macro-defined function's body is in the inlined `macro expansion` frames below the function's frame, so the innermost of those names the call site. A broadcast in an ordinary function gets the same file and line as before, since its `@.` expansion is on the line that calls it.\n- `test/gpu/kernel_renaming.jl` checks the names of an operator broadcast and of a broadcast in an annotated function, both called from functions, since code at top level has no method frame and its kernels stay unnamed.\n\nNames change only when `CLIMA_NAME_CUDA_KERNELS_FROM_STACK_TRACE` is set. `test/gpu/kernel_renaming.jl` passes on an A100 with Julia 1.13.3 and CUDA.jl 6.5.1.\n\n- [x] Code follows the [style guidelines](https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/) OR N/A.\n- [x] Unit tests are included OR N/A.\n- [x] Code is exercised in an integration test OR N/A.\n- [x] Documentation has been added/updated OR N/A.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_015d41wum2tTcbsHYR3eHRZi\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-07T16:55:28Z",
+    "deletions": 31,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-08T21:38:30Z",
+    "number": 2750,
+    "title": "Name kernels of operator broadcasts and annotated functions from their call sites"
+  }
+]

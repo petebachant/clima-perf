@@ -1,0 +1,52 @@
+[
+  {
+    "additions": 2010,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "# Purpose\n\nThis PR separates two ideas that the earlier version of this PR[^1] combined in the outer methods of `Multirate`: operator splitting, in which processes advance one after another over the whole step, and step exchange, in which the fast system sub-cycles under a slow forcing that stays frozen over the step. A process with a solver of its own, such as a direct step update or an implicit part with another tableau, becomes an operator of a split instead of an optional callable of a multirate method. Both pieces compose, so a step-exchange `Multirate` method can be one operator of a split, and a split can be the fast component of a step-exchange method.\n\n[^1]: see its edit history / force push activity for prior text and diff.\n\n# Content\n\n**Operator splitting:** an `OperatorSplitFunction` contains the operators, and `LieTrotterGodunov` (first order) and `StrangMarchuk` (second order) pair an algorithm with each operator. An operator is\n- a `ClimaODEFunction` with any existing algorithm,\n- a `StepFunction` with a state update `step!(u, p, t, dt)` advanced by `DirectStep`,\n- a `SplitFunction` with `Multirate`, or\n- a nested `OperatorSplitFunction`. \n\nEach operator covers the interval of the step from its start `[t, t + h]`, the integrator time advances once per step, and the `dss!`, `constrain_state!` and `cache!` of the split run once at the end of each step. Each operator after the first updates the cache at the state it starts from. Both splitting methods and both step-exchange methods also integrate backward in time, as the existing methods do.\n\nWith `ITime`, the operators of a `StrangMarchuk` split have their times in the next finer unit, for example milliseconds for a step in seconds, so that every half step is exact, also for a step shortened at a stop time. This needs ClimaUtilities 0.1.35 or later, which the tests add as a dependency. With a period of several units, such as `Second(2)`, a step of an odd number of periods has no exact half and raises an error.\n\n**Step exchange:** `ForwardEulerForcing` (first order) and `HeunForcing` (second order) are outer methods of `Multirate`. They evaluate the slow tendency only at whole-step states and keep it frozen while the fast system sub-cycles over the full step. \n- The slow component is a `ClimaODEFunction` with explicit and limited tendencies only.\n- The fast component is a `ClimaODEFunction`, or an `OperatorSplitFunction` with one `ClimaODEFunction` operator that receives the forcing, which gives state updates at every inner step.\n\n`ClimaODEFunction` gains the keyword `initialize!`, the cache update at the state that an integration starts from. It defaults to `cache!`, which `init` called before, and the step-exchange methods call it at the start of each sub-cycle, for example to compute a reference field of the fast tendency.\n\nTwo sketches show how the pieces compose.\n\n<details>\n<summary>Acoustic sub-stepping in ClimaAtmos (CliMA/ClimaAtmos.jl#4660)</summary>\n\n```julia\nfast = OperatorSplitFunction((\n    ClimaODEFunction(; T_exp_T_lim! = horizontal_acoustic!, T_imp! = vertical_acoustic,\n        cache!, cache_imp!, initialize! = start_of_subcycle!, dss!),\n    StepFunction(warm_rain_step!; cache! = cache_imp!),\n))\nf = OperatorSplitFunction(\n    (ClimaODEFunction(; T_imp! = remaining_implicit), SplitFunction(fast, slow));\n    dss!, constrain_state!, cache!,\n)\nalg = StrangMarchuk((\n    IMEXAlgorithm(ARS343(), NewtonsMethod()),\n    Multirate(LieTrotterGodunov((IMEXAlgorithm(ARS343(), NewtonsMethod()), DirectStep())),\n        HeunForcing()),\n))\nintegrator = init(ODEProblem(f, u0, tspan, p), alg; dt, fast_dt = dt / n_sub)\n```\n\n</details>\n\n<details>\n<summary>An analytic update of one process, with ARS343 for all other tendencies</summary>\n\nThe `StepFunction` advances one process exactly, here a decay with time scale `p.\u03c4`, and the IMEX function contains the complement, all other tendencies. With `StrangMarchuk`, the last operator takes the full step and the others take two half steps, so the IMEX operator runs once per step and the analytic update twice. `LieTrotterGodunov` with the same operators runs each operator once per step, to first order.\n\n```julia\ndecay!(Y, p, t, dt) = (Y.c.\u03c1q .*= exp(-float(dt) / p.\u03c4); nothing)\nf = OperatorSplitFunction(\n    (\n        StepFunction(decay!),\n        ClimaODEFunction(; T_exp_T_lim! = remaining_explicit!, T_imp! = remaining_implicit,\n            cache!, cache_imp!),\n    );\n    dss!, constrain_state!, cache!,\n)\nalg = StrangMarchuk((DirectStep(), IMEXAlgorithm(ARS343(), NewtonsMethod())))\n# alg = LieTrotterGodunov((DirectStep(), IMEXAlgorithm(ARS343(), NewtonsMethod())))\nintegrator = init(ODEProblem(f, Y0, tspan, p), alg; dt)\n```\n\n</details>\n\n---\n\nOther updates:\n- New docs page on operator splitting and a rewritten section on the step-exchange methods.\n- The tests check the convergence order of each method, the interval of each operator, the order and the number of the cache updates, the equality of nested and flat Lie splitting, type stability and zero allocations per step. \n- Two separate commits make `IMEXAlgorithm` allocate no explicit stage tendencies for a function without an explicit tendency, like an implicit-only operator, and \n- give the docstrings of a few existing functions a one-line summary to improve (human) readability.\n\nThe existing methods and the results of existing configurations are unchanged. The PR bumps the version to 1.1.0.\n\n# Limitations\n\nThe split runs every cache update that its rules call for, also when the same update ran at the same state just before, for example when two adjacent operators share a cache update. For a `StepFunction` operator, a user avoids the repeated update by leaving out its `cache!`, which is correct only for the order of the operators that it was set up for; the documentation states the conditions in a warning. A step-exchange method with a split fast component also runs one more full cache update per step than a hand-written loop would. Efficiencies related to this (that even a careful user cannot avoid) are left for a later PR.\n\nThe Buildkite job \"GPU: runtests\" runs the tests on CPU arrays, because no test reads its `CuArray` argument and the pipeline does not set `CLIMACOMMS_DEVICE`. This predates the PR. The new configurations were checked by hand on an A100 with `CuArray` states, with no scalar indexing, no type instabilities and no device allocations.\n",
+    "changedFiles": 24,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-05T22:50:59Z",
+    "deletions": 61,
+    "labels": [
+      {
+        "color": "18d546",
+        "description": "",
+        "id": "LA_kwDOEDQfX88AAAACsi6r2w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-08T03:08:31Z",
+    "number": 460,
+    "title": "feat: add operator splitting and step-exchange multirate methods"
+  },
+  {
+    "additions": 13,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "We use `DocumenterMermaid` in the docs to draw a diagram (see #425).\n\n`DocumenterMermaid` v0.2.0 imports Mermaid 11, which introduced a bug in v11.17.0 that stopped diagrams from rendering. In Safari, KaTeX math would also not render. See upstream issue: JuliaDocs/DocumenterMermaid.jl#25.\n\nBump `DocumenterMermaid` compat to require `0.2.1`, which fixes this.",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-08T03:19:49Z",
+    "deletions": 12,
+    "labels": [
+      {
+        "color": "18d546",
+        "description": "",
+        "id": "LA_kwDOEDQfX88AAAACsi6r2w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-08T17:12:02Z",
+    "number": 467,
+    "title": "docs: require DocumenterMermaid 0.2.1"
+  }
+]

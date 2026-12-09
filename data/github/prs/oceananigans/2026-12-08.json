@@ -1,0 +1,128 @@
+[
+  {
+    "additions": 76,
+    "author": {
+      "id": "MDQ6VXNlcjUwNjI0NTIx",
+      "is_bot": false,
+      "login": "xkykai",
+      "name": "Xin Kai Lee"
+    },
+    "body": "Closes #6584.\n\n`restore_prognostic_state!` for output writers copied `first_actuation_time` and `actuations` from the first windowed average's schedule, which only `AveragedTimeInterval` has. It now dispatches on the average's schedule: for `AveragedSpecifiedTimes` the writer's `actuations` is set from `specified_times.previous_actuation`. This also keeps the writer from writing a stale partial average right after pickup when the specified times are extended between runs.\n\nThe windowed-average continuation test now runs with both `AveragedTimeInterval` and `AveragedSpecifiedTimes`. A new test checkpoints mid-window with times `[1, 2]`, picks up with `[1, 2, 3]`, and checks the restored writer writes only the completed average at `t = 2`.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABiTyX1w",
+        "number": 6584,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6584"
+      }
+    ],
+    "createdAt": "2026-11-25T05:29:31Z",
+    "deletions": 17,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      },
+      {
+        "color": "c0c0c0",
+        "description": "",
+        "id": "MDU6TGFiZWwxODc2OTAxMDY1",
+        "name": "output \ud83d\udcbe"
+      }
+    ],
+    "mergedAt": "2026-12-08T04:46:41Z",
+    "number": 6585,
+    "title": "Fix checkpoint pickup for output writers with `AveragedSpecifiedTimes`"
+  },
+  {
+    "additions": 37,
+    "author": {
+      "id": "MDQ6VXNlcjUwNjI0NTIx",
+      "is_bot": false,
+      "login": "xkykai",
+      "name": "Xin Kai Lee"
+    },
+    "body": "Closes #6592.\n\n`prognostic_state(::SpecifiedTimes)` now also stores `times`. On restore, `previous_actuation` becomes the number of new times at or before the last time the checkpointed schedule actuated, so times that are dropped, added or reordered keep their place. A time added before the checkpoint that never actuated actuates once at pickup. Checkpoints without `times` restore as before.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABipW4ww",
+        "number": 6592,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6592"
+      }
+    ],
+    "createdAt": "2026-11-26T05:15:02Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      },
+      {
+        "color": "c0c0c0",
+        "description": "",
+        "id": "MDU6TGFiZWwxODc2OTAxMDY1",
+        "name": "output \ud83d\udcbe"
+      }
+    ],
+    "mergedAt": "2026-12-08T04:47:01Z",
+    "number": 6593,
+    "title": "Restore `SpecifiedTimes` by time when the times change between runs"
+  },
+  {
+    "additions": 54,
+    "author": {
+      "id": "MDQ6VXNlcjIwNjk1NzQw",
+      "is_bot": false,
+      "login": "taimoorsohail",
+      "name": "Taimoor Sohail"
+    },
+    "body": "## Problem\n\nWith a distributed model and any `file_splitting` other than `NoFileSplitting()`, `ZarrWriter` hangs forever at the first split.\n\n`write_output!` calls `start_next_file` on the root rank only:\n\n```julia\nif writer.file_splitting(model)\n    if is_root\n        start_next_file(model, writer)\n    end\n    zarr_barrier()\nend\n```\n\n`start_next_file` then calls `initialize_zarr_store!`, which calls `reconstruct_global_grid`. That is an MPI collective (`concatenate_local_sizes` \u2192 `Allreduce`). Rank 0 waits in the `Allreduce` while every other rank waits in `zarr_barrier` (`MPI_Barrier`), so the run deadlocks.\n\nThe non-root ranks also never update their `writer.filepath` / `writer.store`. Even without the hang, they would write their slabs to the old path.\n\nWe hit this in a 1/12\u00b0 global run on 4 GPUs with yearly (`TimeInterval(365days)`) file splitting. The run stopped at model day 365, with all ranks at 100% CPU and the GPUs idle. The stack traces showed:\n\n- rank 0: `initialize_zarr_store!` \u2192 `reconstruct_global_grid` \u2192 `MPI_Allreduce`\n- ranks 1\u20133: `zarr_barrier` \u2192 `MPI_Barrier`\n\n## Fix\n\n- Every rank calls `start_next_file`, so the collectives inside `initialize_zarr_store!` line up and every rank moves to the new path.\n- Only the root rank renames or deletes directories (`mv` of the first part, `rm` when overwriting), followed by a barrier.\n- `initialize_zarr_store!` already restricts its Zarr writes to the root rank.\n\n## Test\n\nAdds a `--split` option to `test/setup/distributed_zarr_writer_tests.jl` and a new test set, \"Partition(x=2), file splitting\", in `test/distributed/zarr_writer.jl`. It writes 4 steps with `TimeInterval(2)` splitting and checks that `_part1.zarr` holds t = 0, 1 and `_part2.zarr` holds t = 2, 3, with the full global shape. Before this fix the test hangs.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_0152rWCmPuC6FWxHmKLeoDVC\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-08T00:47:28Z",
+    "deletions": 13,
+    "labels": [],
+    "mergedAt": "2026-12-08T05:07:04Z",
+    "number": 6669,
+    "title": "ZarrWriter: start the next file on every rank when splitting distributed output"
+  },
+  {
+    "additions": 31,
+    "author": {
+      "id": "MDQ6VXNlcjQ0ODY1Nzg=",
+      "is_bot": false,
+      "login": "briochemc",
+      "name": "Beno\u00eet Pasquier"
+    },
+    "body": "Follow-up to #6548, addressing [this review comment](https://github.com/CliMA/Oceananigans.jl/pull/6548#discussion_r4679265523): now that `IMEXTimeDiscretization` is used by `Relaxation` as well as by flux boundary conditions, it no longer belongs in `BoundaryConditions`.\n\nThis PR is stacked on #6548 (its base is that branch), so the diff shows only the move. It should be merged after #6548.\n\n## Changes\n\n- The struct, its docstring, `Base.summary` and `Adapt.adapt_structure` move unchanged from `src/BoundaryConditions/implicit_explicit_flux_boundary_condition.jl` to `src/Utils/time_discretizations.jl`, next to `ExplicitTimeDiscretization` and `VerticallyImplicitTimeDiscretization`.\n- It is exported from `Utils` and re-exported from `TimeSteppers`, like the other time discretizations, and no longer exported from `BoundaryConditions`. It is still exported from `Oceananigans`, so user scripts are unaffected.\n- `BoundaryConditions` and `Forcings` import it from `Utils`. `BoundaryConditions` drops its import of `AbstractTimeDiscretization`, which nothing else there uses.\n\nMoving all the time discretizations from `Utils` to `TimeSteppers`, as also floated in the review, is not done here.\n\n## Tests\n\nNo behavior change. Run locally on CPU only, all passing: `unit/implicit_relaxation`, `unit/implicit_boundary_fluxes`, `time_stepping/bulk_drag`, the ambiguity check of `unit/quality_assurance`, and the code of the new `Relaxation` doctests as a script.\n\nNot run locally: GPU, the doctest runner, the docs build and the Aqua and ExplicitImports checks.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-26T04:39:51Z",
+    "deletions": 28,
+    "labels": [],
+    "mergedAt": "2026-12-08T05:21:04Z",
+    "number": 6591,
+    "title": "Move IMEXTimeDiscretization to Utils"
+  }
+]
