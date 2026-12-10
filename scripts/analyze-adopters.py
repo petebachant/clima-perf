@@ -22,6 +22,10 @@ package's own UUID) counts once, for the package it copies, and only if it
 has commits of its own since it was copied; one with only the upstream
 history doesn't count at all.
 
+A (repo, package) listed in data/excluded-dependents.csv doesn't count
+either, e.g., a benchmark suite where a CliMA member added the package, so
+it isn't outside use even though the repo's owner is outside CliMA.
+
 Each account gets one segment, from the first rule its public profile
 (company, bio, org description, blog, location) matches, unless
 data/adopter-labels.csv labels it by hand. Accounts that aren't outside
@@ -69,6 +73,7 @@ REGISTRY = ROOT / "data" / "julia-registry" / "dependents.jsonl"
 CLIMA_DEPS = ROOT / "data" / "julia-registry" / "clima-deps.json"
 MEMBERS = ROOT / "data" / "github" / "clima_members.json"
 LABELS = ROOT / "data" / "adopter-labels.csv"
+EXCLUSIONS = ROOT / "data" / "excluded-dependents.csv"
 
 ACTIVE_DAYS = 180
 
@@ -252,6 +257,26 @@ def registry_listings(closure: dict) -> list[dict]:
     return rows
 
 
+def apply_exclusions(listings: pd.DataFrame) -> pd.DataFrame:
+    """Mark the hand-excluded (repo, package) listings as not counted."""
+    with EXCLUSIONS.open(newline="") as f:
+        notes = {
+            (r["repo"].lower(), r["package"]): r["note"]
+            for r in csv.DictReader(f)
+        }
+    note = pd.Series(
+        [
+            notes.get(k)
+            for k in zip(listings["repo"].str.lower(), listings["package"])
+        ],
+        index=listings.index,
+    )
+    hit = note.notna()
+    listings.loc[hit, "counted"] = False
+    listings.loc[hit, "why"] = "excluded: " + note[hit]
+    return listings
+
+
 def load_uses(listings: pd.DataFrame) -> pd.DataFrame:
     """One row per (package, repo) that counts, with how it was found and
     when it was added: the Project.toml commit that first listed the
@@ -354,7 +379,9 @@ def main() -> None:
     owners = {o["login"]: o for o in read_jsonl(CODE / "owners.jsonl")}
 
     closure = load_closure()
-    listings = pd.DataFrame(code_listings(closure) + registry_listings(closure))
+    listings = apply_exclusions(
+        pd.DataFrame(code_listings(closure) + registry_listings(closure))
+    )
     uses = load_uses(listings)
     uses["login"] = [
         (repos.get(k) or {}).get("owner") or r.split("/")[0]

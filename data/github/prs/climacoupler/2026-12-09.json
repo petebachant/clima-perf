@@ -1,0 +1,52 @@
+[
+  {
+    "additions": 42,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "Replaces #2261. Over ocean surfaces, the surface specific humidity is the saturation specific humidity over seawater, `q_sfc = 0.98 q_sat(T_sfc, \u03c1_sfc)` over liquid water. The 0.98 factor is the lowering of the saturation vapor pressure by sea salt at about 35 g/kg (Raoult's law) and should be moved to ClimaParams (https://github.com/CliMA/ClimaParams.jl/issues/352). The saturation vapor pressure is over *liquid* water at all temperatures (not ice below 272.95, as Thermodynamics.jl used).\n\nThe computation is done by `FluxCalculator.seawater_saturation_specific_humidity`, and it applies for prescribed, slab, and Oceananigans oceans.\n\nThis PR omits the Gill (1982) enhancement factor because it belongs in Thermodynamics.jl to make the surface and atmosphere consistent (https://github.com/CliMA/Thermodynamics.jl/issues/358).\n",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-09T01:28:03Z",
+    "deletions": 2,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-09T02:42:27Z",
+    "number": 2266,
+    "title": "Use seawater saturation specific humidity over ocean"
+  },
+  {
+    "additions": 259,
+    "author": {
+      "id": "MDQ6VXNlcjYwMDQ5ODM3",
+      "is_bot": false,
+      "login": "nefrathenrici",
+      "name": "Nat Efrat-Henrici"
+    },
+    "body": "This PR builds one parameter set for all components. The layers, from lowest to highest priority, are ClimaParams defaults, ClimaAtmos and ClimaLand defaults (overlapping names error), then `coupler_toml`. On `main`, `coupled_param_dict` contained every ClimaParams default and was merged over each component's parameters, replacing any ClimaLand default that ClimaParams also defines and skipping ClimaAtmos's defaults. Setting `toml` in an atmosphere config file is no longer supported.\n\n### Important\nThis changes land physics, since 10 ClimaLand defaults now replace the ClimaParams values, and includes ClimaAtmos's `toml/default_parameters.toml` in the shared defaults (requires ClimaAtmos \u2265 0.43.1).\n\n### Changes\n- Build the shared parameter set in `SimCoordinator.build_coupled_param_dict`, erroring on overlapping component defaults or non-empty atmosphere `toml`\n- Add `Interfacer.default_parameter_files`, with methods in the ClimaAtmos and ClimaLand extensions, and bump ClimaAtmos compat to `0.43.1`\n- Pass `coupled_param_dict` through unchanged in `get_atmos_config_dict`, `BucketSimulation`, and `ClimaLandSimulation`\n- Set `output_writer = nothing` in `BucketSimulation` when diagnostics are off, since it was undefined\n- Document the parameter layers in `docs/src/input.md` and `docs/src/interfacer.md`, and add unit and component tests\n\nComparison [build](https://buildkite.com/clima/climacoupler-longruns/builds/1224)",
+    "changedFiles": 13,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-24T22:31:40Z",
+    "deletions": 47,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-09T22:50:30Z",
+    "number": 2242,
+    "title": "Build one parameter set for all components from land and atmosphere defaults"
+  }
+]

@@ -402,7 +402,8 @@ pipeline:
         as a direct dependency (from code search and the Julia registry),
         not counting a package that comes with a higher-level CliMA package
         listed alongside it, and counting a copy of a package once, only if
-        it has commits of its own. Label each account by segment from its
+        it has commits of its own, and skipping the listings in
+        data/excluded-dependents.csv. Label each account by segment from its
         public profile or data/adopter-labels.csv, and flag which are still
         active.
       kind: python-script
@@ -414,6 +415,7 @@ pipeline:
         - data/julia-registry/clima-deps.json
         - data/github/clima_members.json
         - data/adopter-labels.csv
+        - data/excluded-dependents.csv
       outputs:
         - path: results/external-adopters.csv
           storage: git
@@ -903,6 +905,17 @@ datasets:
       Hand-curated segment labels for GitHub accounts whose public profile
       doesn't say who they are or says it misleadingly, each with the
       evidence. Overrides the profile rules in analyze-adopters.
+    created_by:
+      name: Pete Bachant
+      email: petebachant@gmail.com
+      with_ai: Claude Opus 5.5
+  - path: data/excluded-dependents.csv
+    title: Excluded dependents
+    description: >
+      Hand-curated (repo, package) listings that analyze-adopters doesn't
+      count as outside use even though the repo's owner is outside CliMA,
+      e.g., a benchmark suite where a CliMA member added the package, each
+      with the evidence.
     created_by:
       name: Pete Bachant
       email: petebachant@gmail.com
