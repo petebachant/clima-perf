@@ -38,11 +38,16 @@ When a log's file paths name a package's depot directory
 the run used, which settles its revision. That's used over the inferred one
 whenever a commit matches, and ``revs_from_log`` lists those packages.
 
-Builds that test something other than main (a downstream test of a pull
-request, or a manual run against a branch) set ``UPSTREAM_PACKAGES`` to
-something other than the pipeline's default. Their speedup isn't comparable
-to the nightlies, so they get none and aren't plotted, and compare links
-skip over them.
+The plot is meant to show each package's main as of each run, so a run
+gets a speedup only if every tracked package the nightly had started taking
+from main by then came from main. That leaves out downstream tests of pull
+requests and manual runs against branches, which set ``UPSTREAM_PACKAGES``
+to something else, and the nightlies that held a package to a release for a
+while, e.g., ClimaLand@1.12.2 in September 2026. ``not_main`` says which
+packages a run took from elsewhere, and compare links skip over these runs.
+Packages the nightly didn't follow yet, such as CloudMicrophysics before
+August 2026, don't count against a run, and neither do pins of packages that
+aren't tracked, such as Adapt.
 """
 
 from __future__ import annotations
@@ -366,24 +371,28 @@ def nightly_upstream(coupler_commit: str) -> tuple[tuple[str, ...], bool]:
     return tuple(PKG_ADD_MAIN.findall(text)), False
 
 
-def upstream_entries(job: dict) -> tuple[dict[str, str], str | None]:
-    """Each upstream package's entry for a job, by package name, and how
-    the build departs from the pipeline's default, if it does."""
+def upstream_entries(job: dict) -> tuple[dict[str, str], set[str]]:
+    """Each upstream package's entry for a job, by package name, and the
+    packages the pipeline's default takes from main."""
     default, overridable = nightly_upstream(job.get("commit") or "")
     entries = list(default)
     env = job.get("build_env") or {}
     if overridable and "UPSTREAM_PACKAGES" in env:
         entries = env["UPSTREAM_PACKAGES"].split()
-    added = [e for e in entries if e not in default]
-    names = {entry_name(e) for e in entries}
-    dropped = [entry_name(e) for e in default if entry_name(e) not in names]
-    override = None
-    if added or dropped:
-        parts = [re.sub(r"([0-9a-f]{8})[0-9a-f]{32}", r"\1", e) for e in added]
-        if dropped:
-            parts.append(f"{', '.join(dropped)} from the registry")
-        override = "; ".join(parts)
-    return {entry_name(e): e for e in entries}, override
+    default_main = {e for e in default if entry_name(e) == e}
+    return {entry_name(e): e for e in entries}, default_main
+
+
+def not_main(entries: dict[str, str], followed: set[str]) -> str | None:
+    """Where a run got the followed packages it didn't take from main."""
+    parts = []
+    for name in sorted(followed):
+        entry = entries.get(name)
+        if entry is None:
+            parts.append(f"{name} from the registry")
+        elif entry != name:
+            parts.append(re.sub(r"([0-9a-f]{8})[0-9a-f]{32}", r"\1", entry))
+    return "; ".join(parts) or None
 
 
 def entry_rev(key: str, entry: str, installed_at: datetime) -> str | None:
@@ -441,7 +450,7 @@ def calkit_run_rows() -> list[dict]:
             "buildkite_commit": None,
             "log_path": log_path,
             "has_log": bool(lines),
-            "upstream_override": None,
+            "not_main": None,
             "revs_from_log": ", ".join(from_log),
         }
         row.update({f"{k}_rev": logged.get(k) for k in PACKAGES})
@@ -464,7 +473,12 @@ def buildkite_rows() -> tuple[list[dict], dict[str, int]]:
             jobs[job["id"]] = (job_fpath, job)
     rows = []
     checks = {"checked": 0, "corrected": 0}
-    for job_fpath, job in sorted(jobs.values()):
+    # Tracked packages some earlier nightly took from main by default
+    followed: set[str] = set()
+    tracked = {p.name for k, p in PACKAGES.items() if k != "ClimaCoupler"}
+    for job_fpath, job in sorted(
+        jobs.values(), key=lambda fj: fj[1]["created_at"]
+    ):
         run_date = parse_iso_datetime(job["created_at"])
         installed_at = parse_iso_datetime(
             job.get("init_started_at")
@@ -484,7 +498,9 @@ def buildkite_rows() -> tuple[list[dict], dict[str, int]]:
                 build_number = build_number or int(match.group(1))
                 job_url = job_url or match.group(0)
 
-        entries, override = upstream_entries(job)
+        entries, default_main = upstream_entries(job)
+        followed |= default_main & tracked
+        elsewhere = not_main(entries, followed)
         slugs = dict(DEPOT_SLUG.findall(ANSI.sub("", log_txt)))
         revs = {"ClimaCoupler": commit}
         from_log = []
@@ -499,7 +515,7 @@ def buildkite_rows() -> tuple[list[dict], dict[str, int]]:
                 if exact:
                     from_log.append(key)
                     revs[key] = exact
-                    if entry and override is None:
+                    if entry and elsewhere is None:
                         checks["checked"] += 1
                         checks["corrected"] += exact != inferred
 
@@ -515,7 +531,7 @@ def buildkite_rows() -> tuple[list[dict], dict[str, int]]:
             "buildkite_commit": commit,
             "log_path": Path(job_fpath).relative_to(ROOT).as_posix(),
             "has_log": bool(log_txt),
-            "upstream_override": override,
+            "not_main": elsewhere,
             "revs_from_log": ", ".join(from_log),
         }
         row.update({f"{k}_rev": revs.get(k) for k in PACKAGES})
@@ -533,8 +549,8 @@ def exclusion_reason(row: pd.Series) -> str | None:
         if isinstance(state, str) and state != "passed":
             return f"no SYPD printed (job {state})"
         return "no SYPD printed"
-    if isinstance(row["upstream_override"], str):
-        return f"not main: {row['upstream_override']}"
+    if isinstance(row["not_main"], str):
+        return f"not main: {row['not_main']}"
     return f"non-standard t_end ({row['t_end']})"
 
 
@@ -551,7 +567,7 @@ def main() -> None:
     # no speedup, so they drop out of the plot and summaries.
     standard = df["t_end"] == STANDARD_T_END
     baseline = df.loc[standard, "sypd"].dropna()
-    comparable = standard & df["upstream_override"].isna()
+    comparable = standard & df["not_main"].isna()
     df["speedup"] = None
     if len(baseline):
         df.loc[comparable, "speedup"] = (
@@ -604,7 +620,7 @@ def main() -> None:
         "log_path",
         "buildkite_job_id",
         "buildkite_commit",
-        "upstream_override",
+        "not_main",
         "revs_from_log",
         *[f"{k}_diff_url" for k in PACKAGES],
         *[f"{k}_rev" for k in PACKAGES],
