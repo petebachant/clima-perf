@@ -7627,7 +7627,36 @@ version control.</p>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [5]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">get_jobs</span><span class="p">(</span><span class="n">finished_from</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Build env vars that change which upstream package versions a run uses, or</span>
+<span class="c1"># whether it's a standard nightly. Only these are kept, since a build's env</span>
+<span class="c1"># can hold anything its creator passed.</span>
+<span class="n">BUILD_ENV_KEYS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"UPSTREAM_PACKAGES"</span><span class="p">,</span> <span class="s2">"DOWNSTREAM_CI"</span><span class="p">,</span> <span class="s2">"NEW_T_END"</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">build_fields</span><span class="p">(</span><span class="n">b</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""What a build says about the package versions its jobs ran against:</span>
+<span class="sd">    how it was started, the env vars above, and when its init step, which</span>
+<span class="sd">    installs the upstream packages from main, started and finished."""</span>
+    <span class="n">init</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span>
+        <span class="p">(</span>
+            <span class="n">j</span>
+            <span class="k">for</span> <span class="n">j</span> <span class="ow">in</span> <span class="n">b</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"jobs"</span><span class="p">,</span> <span class="p">[])</span>
+            <span class="k">if</span> <span class="n">j</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"step_key"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"init_gpu_env"</span>
+            <span class="ow">or</span> <span class="p">(</span><span class="n">j</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"name"</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"init"</span><span class="p">)</span>
+        <span class="p">),</span>
+        <span class="p">{},</span>
+    <span class="p">)</span>
+    <span class="n">env</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"env"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+    <span class="k">return</span> <span class="p">{</span>
+        <span class="s2">"build_source"</span><span class="p">:</span> <span class="n">b</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"source"</span><span class="p">),</span>
+        <span class="s2">"build_message"</span><span class="p">:</span> <span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"message"</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)[</span><span class="mi">0</span><span class="p">],</span>
+        <span class="s2">"build_env"</span><span class="p">:</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">env</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">BUILD_ENV_KEYS</span> <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">env</span><span class="p">},</span>
+        <span class="s2">"init_started_at"</span><span class="p">:</span> <span class="n">init</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"started_at"</span><span class="p">),</span>
+        <span class="s2">"init_finished_at"</span><span class="p">:</span> <span class="n">init</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"finished_at"</span><span class="p">),</span>
+    <span class="p">}</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">get_jobs</span><span class="p">(</span><span class="n">finished_from</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Get all flagship AMIP jobs from builds finished since ``finished_from``.</span>
 
 <span class="sd">    Follows every page of builds, since Buildkite returns 30 at a time by</span>
@@ -7671,6 +7700,7 @@ version control.</p>
                         <span class="s2">"finished_at"</span><span class="p">:</span> <span class="n">j</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"finished_at"</span><span class="p">),</span>
                         <span class="s2">"id"</span><span class="p">:</span> <span class="n">j</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"id"</span><span class="p">),</span>
                         <span class="s2">"web_url"</span><span class="p">:</span> <span class="n">j</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"web_url"</span><span class="p">),</span>
+                        <span class="o">**</span><span class="n">build_fields</span><span class="p">(</span><span class="n">b</span><span class="p">),</span>
                     <span class="p">}</span>
                     <span class="n">raw_log_url</span> <span class="o">=</span> <span class="n">j</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"raw_log_url"</span><span class="p">)</span>
                     <span class="k">if</span> <span class="n">raw_log_url</span><span class="p">:</span>
@@ -7762,7 +7792,7 @@ version control.</p>
 <div class="jp-OutputArea-child">
 <div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
 <div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
-<pre>Fetching jobs from builds finished at 2026-12-08 16:55:01.427000+00:00
+<pre>Fetching jobs from builds finished at 2026-12-09 17:21:45.054000+00:00
 </pre>
 </div>
 </div>
@@ -7775,7 +7805,7 @@ version control.</p>
 </div>
 </div>
 </div>
-</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell jp-mod-noOutputs" id="cell-id=backfill-build-links">
+</div><div class="jp-Cell jp-CodeCell jp-Notebook-cell" id="cell-id=backfill-build-links">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7783,10 +7813,10 @@ version control.</p>
 <div class="jp-InputPrompt jp-InputArea-prompt">In [7]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Jobs stored before we kept build numbers and URLs don't have them, so</span>
-<span class="c1"># look them up once from the build list (without refetching logs). Logs age</span>
-<span class="c1"># out of Buildkite, but build metadata doesn't.</span>
-<span class="n">LINK_FIELDS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"build_number"</span><span class="p">,</span> <span class="s2">"build_url"</span><span class="p">,</span> <span class="s2">"web_url"</span><span class="p">)</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Jobs stored before we kept build numbers, URLs, and the build fields above</span>
+<span class="c1"># don't have them, so look them up once from the build list (without</span>
+<span class="c1"># refetching logs). Logs age out of Buildkite, but build metadata doesn't.</span>
+<span class="n">LINK_FIELDS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"build_number"</span><span class="p">,</span> <span class="s2">"build_url"</span><span class="p">,</span> <span class="s2">"web_url"</span><span class="p">,</span> <span class="s2">"build_source"</span><span class="p">)</span>
 <span class="n">missing</span> <span class="o">=</span> <span class="p">{}</span>
 <span class="k">for</span> <span class="n">fname</span> <span class="ow">in</span> <span class="n">os</span><span class="o">.</span><span class="n">listdir</span><span class="p">(</span><span class="n">bk_dir</span><span class="p">):</span>
     <span class="k">if</span> <span class="n">fname</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">".json"</span><span class="p">):</span>
@@ -7797,7 +7827,7 @@ version control.</p>
             <span class="n">missing</span><span class="p">[</span><span class="n">fpath</span><span class="p">]</span> <span class="o">=</span> <span class="n">stored</span>
 
 <span class="k">if</span> <span class="n">missing</span><span class="p">:</span>
-    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Backfilling build links for </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">missing</span><span class="p">)</span><span class="si">}</span><span class="s2"> stored jobs"</span><span class="p">)</span>
+    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Backfilling build fields for </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">missing</span><span class="p">)</span><span class="si">}</span><span class="s2"> stored jobs"</span><span class="p">)</span>
     <span class="n">builds_by_id</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="n">page</span> <span class="o">=</span> <span class="mi">1</span>
     <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
@@ -7828,9 +7858,23 @@ version control.</p>
         <span class="n">stored</span><span class="p">[</span><span class="s2">"build_number"</span><span class="p">]</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"number"</span><span class="p">)</span>
         <span class="n">stored</span><span class="p">[</span><span class="s2">"build_url"</span><span class="p">]</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"web_url"</span><span class="p">)</span>
         <span class="n">stored</span><span class="p">[</span><span class="s2">"web_url"</span><span class="p">]</span> <span class="o">=</span> <span class="n">job_urls</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">stored</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"id"</span><span class="p">))</span>
+        <span class="n">stored</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">build_fields</span><span class="p">(</span><span class="n">b</span><span class="p">))</span>
         <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">fpath</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
             <span class="n">json</span><span class="o">.</span><span class="n">dump</span><span class="p">(</span><span class="n">stored</span><span class="p">,</span> <span class="n">f</span><span class="p">,</span> <span class="n">indent</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
 </pre></div>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell-outputWrapper">
+<div class="jp-Collapser jp-OutputCollapser jp-Cell-outputCollapser">
+</div>
+<div class="jp-OutputArea jp-Cell-outputArea">
+<div class="jp-OutputArea-child">
+<div class="jp-OutputPrompt jp-OutputArea-prompt"></div>
+<div class="jp-RenderedText jp-OutputArea-output" data-mime-type="text/plain" tabindex="0">
+<pre>Backfilling build fields for 255 stored jobs
+</pre>
 </div>
 </div>
 </div>

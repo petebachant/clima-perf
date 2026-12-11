@@ -322,12 +322,17 @@ pipeline:
         whether it's plotted and why not, its Buildkite build and log
         links, the revision of each tracked package, and compare links
         for the packages that changed since the previous plotted run.
+        Revisions follow what each build's nightly pipeline installed from
+        main when its init step ran, with commits dated by when their PRs
+        merged, or the exact tree named by depot paths in the log. Builds
+        testing other package versions aren't plotted.
       kind: python-script
       script_path: scripts/collect-amip-runs.py
       environment: analyze
       inputs:
         - runs/amip
         - buildkite
+        - data/github/prs
       outputs:
         - path: results/amip.csv
           storage: git

@@ -8,6 +8,41 @@ figures/amip-speedup.json and why not if it isn't, links to its Buildkite
 build and to the stored log on calkit.io, the revision of each tracked CliMA
 package it ran against, and GitHub compare links for the packages that
 changed since the previous plotted run.
+
+Which revision a run used
+-------------------------
+
+Calkit's own runs log the revision of each package they pinned, so those are
+read from the log.
+
+A Buildkite build installs the upstream packages once, in its init step.
+Those its nightly pipeline lists (in ``.buildkite/nightly/pipeline.yml`` at
+the build's ClimaCoupler commit, or in the build's own ``UPSTREAM_PACKAGES``)
+as ``Name`` come from main, ``Name#rev`` from that rev, and ``Name@version``
+from that release. A package the list leaves out comes from the registry, at
+a version this can't tell, so it gets no revision. The list changed over the
+tracked period, e.g., SurfaceFluxes and RRTMGP were held to releases for a
+week in July 2026, so it's read per build rather than assumed.
+
+For a package from main, the revision is the newest commit on main's
+first-parent history that had landed when the init step started. A commit
+lands when its pull request merges, not at its commit date: a squash merge
+through a merge queue is dated when it entered the queue, often hours before
+it reached main. So each first-parent commit's landing time is its PR's
+merge time from fetch-github's PR records, matched on the ``(#123)`` or
+``Merge pull request #123`` in its subject, falling back to its commit date
+for direct pushes.
+
+When a log's file paths name a package's depot directory
+(``packages/<Name>/<slug>/``), the slug is a hash of the exact source tree
+the run used, which settles its revision. That's used over the inferred one
+whenever a commit matches, and ``revs_from_log`` lists those packages.
+
+Builds that test something other than main (a downstream test of a pull
+request, or a manual run against a branch) set ``UPSTREAM_PACKAGES`` to
+something other than the pipeline's default. Their speedup isn't comparable
+to the nightlies, so they get none and aren't plotted, and compare links
+skip over them.
 """
 
 from __future__ import annotations
@@ -17,8 +52,11 @@ import json
 import math
 import os
 import re
+import string
 import subprocess
-from datetime import datetime, timezone
+import uuid as uuidlib
+from datetime import datetime, timedelta, timezone
+from functools import cache
 from pathlib import Path
 
 import pandas as pd
@@ -30,33 +68,47 @@ with open(ROOT / "calkit.yaml") as f:
     _ck = yaml.safe_load(f)
 CALKIT_FILES_URL = f"https://calkit.io/{_ck['owner']}/{_ck['name']}/files?path="
 
-REPOS = {
-    "ClimaAtmos": ROOT / "repos/ClimaAtmos.jl",
-    "ClimaCore": ROOT / "repos/ClimaCore.jl",
-    "ClimaCoupler": ROOT / "repos/ClimaCoupler.jl",
-    "CloudMicrophysics": ROOT / "repos/CloudMicrophysics.jl",
-    "ClimaTimesteppers": ROOT / "repos/ClimaTimesteppers.jl",
-    "RRTMGP": ROOT / "repos/RRTMGP.jl",
-    "Thermodynamics": ROOT / "repos/Thermodynamics.jl",
-}
 
-GITHUB_REPOS = {
-    "ClimaAtmos": "CliMA/ClimaAtmos.jl",
-    "ClimaCore": "CliMA/ClimaCore.jl",
-    "ClimaCoupler": "CliMA/ClimaCoupler.jl",
-    "CloudMicrophysics": "CliMA/CloudMicrophysics.jl",
-    "ClimaTimesteppers": "CliMA/ClimaTimeSteppers.jl",
-    "RRTMGP": "CliMA/RRTMGP.jl",
-    "Thermodynamics": "CliMA/Thermodynamics.jl",
-}
+class Package:
+    """A tracked package: its Julia name, local clone, and GitHub repo."""
 
-# Packages the coupler pipeline only started installing from main
-# partway through the tracked period. Before these dates their commits
-# could not affect the benchmark, so we resolve no rev (and therefore
-# show no diff link) for earlier runs.
-REPO_TRACKING_START = {
-    "CloudMicrophysics": datetime(2026, 8, 12, tzinfo=timezone.utc),
+    def __init__(self, name: str, clone: str, gh_repo: str):
+        self.name = name
+        self.path = ROOT / "repos" / clone
+        self.gh_repo = gh_repo
+        self.prs_dir = ROOT / "data/github/prs" / name.lower()
+
+
+# Keyed by the column prefix in results/amip.csv. ClimaCoupler isn't in the
+# upstream list: each build runs its own commit.
+PACKAGES = {
+    "ClimaAtmos": Package("ClimaAtmos", "ClimaAtmos.jl", "CliMA/ClimaAtmos.jl"),
+    "ClimaCore": Package("ClimaCore", "ClimaCore.jl", "CliMA/ClimaCore.jl"),
+    "ClimaCoupler": Package(
+        "ClimaCoupler", "ClimaCoupler.jl", "CliMA/ClimaCoupler.jl"
+    ),
+    "ClimaLand": Package("ClimaLand", "ClimaLand.jl", "CliMA/ClimaLand.jl"),
+    "CloudMicrophysics": Package(
+        "CloudMicrophysics",
+        "CloudMicrophysics.jl",
+        "CliMA/CloudMicrophysics.jl",
+    ),
+    "ClimaTimesteppers": Package(
+        "ClimaTimeSteppers",
+        "ClimaTimesteppers.jl",
+        "CliMA/ClimaTimeSteppers.jl",
+    ),
+    "RRTMGP": Package("RRTMGP", "RRTMGP.jl", "CliMA/RRTMGP.jl"),
+    "SurfaceFluxes": Package(
+        "SurfaceFluxes", "SurfaceFluxes.jl", "CliMA/SurfaceFluxes.jl"
+    ),
+    "Thermodynamics": Package(
+        "Thermodynamics", "Thermodynamics.jl", "CliMA/Thermodynamics.jl"
+    ),
 }
+KEY_BY_NAME = {p.name: k for k, p in PACKAGES.items()}
+COUPLER = PACKAGES["ClimaCoupler"].path
+NIGHTLY_PIPELINE = ".buildkite/nightly/pipeline.yml"
 
 # The nightly benchmark runs a fixed 40 steps (t_end = 1200 s at dt = 30 s).
 # Release builds of the same pipeline run against main but override t_end
@@ -73,38 +125,50 @@ BUILD_URL = re.compile(
     r"https://buildkite\.com/clima/[\w-]+/builds/(\d+)#([0-9a-f-]+)"
 )
 
+# The pipeline's default upstream list, from August 2026 on
+DEFAULT_LIST = re.compile(
+    r'UPSTREAM_PACKAGES:\s*"\$\{UPSTREAM_PACKAGES:-([^}]*)\}"'
+)
+# Before then, one uncommented Pkg.add line per package taken from main
+PKG_ADD_MAIN = re.compile(
+    r'^\s*-\s*".*PackageSpec\(;\s*name=\\"(\w+)\\",\s*rev=\\"main\\"\)',
+    re.MULTILINE,
+)
+PR_IN_SUBJECT = re.compile(r"\(#(\d+)\)\s*$|^Merge pull request #(\d+)")
+# A PR merge time is only trusted this long after the commit's own date, in
+# case a subject names some other PR
+MAX_MERGE_LAG = timedelta(days=7)
+# What scripts/run.py pinned for Calkit's own runs
+CALKIT_RUN_PACKAGES = [
+    "ClimaCoupler",
+    "ClimaAtmos",
+    "ClimaCore",
+    "ClimaTimesteppers",
+    "Thermodynamics",
+    "RRTMGP",
+]
+DEPOT_SLUG = re.compile(r"/packages/(\w+)/(\w{5})/")
+CALKIT_REV = re.compile(r"-\s+([\w-]+)\.jl: ([0-9a-f]{40})\s*$")
 
-def fetch_repo_history(repo_path: Path) -> None:
+
+def git(repo: Path, *args: str) -> str | None:
+    """Output of a git command in ``repo``, or None if it fails."""
     try:
-        is_shallow = (
-            subprocess.check_output(
-                [
-                    "git",
-                    "-C",
-                    str(repo_path),
-                    "rev-parse",
-                    "--is-shallow-repository",
-                ],
-                text=True,
-            ).strip()
-            == "true"
-        )
-        if is_shallow:
-            subprocess.run(
-                ["git", "-C", str(repo_path), "fetch", "--unshallow", "origin"],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        subprocess.run(
-            ["git", "-C", str(repo_path), "fetch", "origin", "--prune"],
-            check=True,
-            stdout=subprocess.DEVNULL,
+        out = subprocess.check_output(
+            ["git", "-C", str(repo), *args],
+            text=True,
             stderr=subprocess.DEVNULL,
         )
     except subprocess.CalledProcessError:
-        # Continue with local history if fetch is unavailable/fails
-        pass
+        return None
+    return out.strip() or None
+
+
+def fetch_repo_history(repo_path: Path) -> None:
+    # Continue with local history if a fetch is unavailable or fails
+    if git(repo_path, "rev-parse", "--is-shallow-repository") == "true":
+        git(repo_path, "fetch", "--unshallow", "origin")
+    git(repo_path, "fetch", "origin", "--prune")
 
 
 def parse_iso_datetime(s: str) -> datetime:
@@ -161,56 +225,184 @@ def parse_t_end(lines: list[str]) -> str | None:
     return t_end
 
 
-rev_cache: dict[tuple[str, str], str | None] = {}
+# ----- When each commit reached main -----------------------------------------
 
 
-def git_rev_at_time(repo_path: Path, dt: datetime) -> str | None:
-    """Return the commit main pointed to at ``dt``.
-
-    Follow only main's first parents, so a commit made on a branch before
-    ``dt`` but merged after it isn't mistaken for what the run used: the
-    merge commit's date is when its changes reached main.
-    """
-    key = (str(repo_path), dt.isoformat())
-    if key in rev_cache:
-        return rev_cache[key]
-    rev = ""
-    for ref in ["origin/main", "main"]:
-        try:
-            rev = subprocess.check_output(
-                [
-                    "git",
-                    "-C",
-                    str(repo_path),
-                    "rev-list",
-                    "-1",
-                    "--first-parent",
-                    f"--before={dt.isoformat()}",
-                    ref,
-                ],
-                text=True,
-            ).strip()
-            if rev:
-                break
-        except subprocess.CalledProcessError:
-            rev = ""
-    rev_cache[key] = rev or None
-    return rev_cache[key]
+@cache
+def main_ref(key: str) -> str:
+    path = PACKAGES[key].path
+    return "origin/main" if git(path, "rev-parse", "origin/main") else "main"
 
 
-def repo_revs_for_time(
-    dt: datetime, climacoupler_override: str | None = None
-) -> dict[str, str | None]:
-    revs: dict[str, str | None] = {}
-    for repo_name, repo_path in REPOS.items():
-        start = REPO_TRACKING_START.get(repo_name)
-        if start is not None and dt < start:
-            revs[repo_name] = None
-            continue
-        revs[repo_name] = git_rev_at_time(repo_path, dt)
-    if climacoupler_override:
-        revs["ClimaCoupler"] = climacoupler_override
-    return revs
+@cache
+def pr_merge_times(key: str) -> dict[int, datetime]:
+    times = {}
+    for fpath in PACKAGES[key].prs_dir.glob("*.json"):
+        for pr in json.loads(fpath.read_text()):
+            if pr.get("mergedAt"):
+                times[pr["number"]] = parse_iso_datetime(pr["mergedAt"])
+    return times
+
+
+@cache
+def main_history(key: str) -> list[tuple[str, datetime]]:
+    """main's first-parent commits, newest first, with when each landed."""
+    merged = pr_merge_times(key)
+    out = git(
+        PACKAGES[key].path,
+        "log",
+        "--first-parent",
+        "--format=%H%x00%cI%x00%s",
+        main_ref(key),
+    )
+    history = []
+    for line in (out or "").splitlines():
+        sha, committed, subject = line.split("\0", 2)
+        landed = parse_iso_datetime(committed)
+        m = PR_IN_SUBJECT.search(subject)
+        if m:
+            at = merged.get(int(m.group(1) or m.group(2)))
+            if at is not None and landed <= at <= landed + MAX_MERGE_LAG:
+                landed = at
+        history.append((sha, landed))
+    return history
+
+
+@cache
+def first_parents(key: str) -> frozenset[str]:
+    return frozenset(sha for sha, _ in main_history(key))
+
+
+def main_at(key: str, dt: datetime) -> str | None:
+    """The commit main pointed to at ``dt``."""
+    for sha, landed in main_history(key):
+        if landed <= dt:
+            return sha
+    return None
+
+
+# ----- Exact revisions from depot paths in a log -----------------------------
+
+
+def _crc32c_table() -> list[int]:
+    table = []
+    for n in range(256):
+        c = n
+        for _ in range(8):
+            c = (c >> 1) ^ 0x82F63B78 if c & 1 else c >> 1
+        table.append(c)
+    return table
+
+
+CRC32C_TABLE = _crc32c_table()
+SLUG_CHARS = string.ascii_uppercase + string.ascii_lowercase + string.digits
+
+
+def crc32c(data: bytes) -> int:
+    crc = 0xFFFFFFFF
+    for b in data:
+        crc = CRC32C_TABLE[(crc ^ b) & 0xFF] ^ (crc >> 8)
+    return crc ^ 0xFFFFFFFF
+
+
+def version_slug(uuid: uuidlib.UUID, tree: str) -> str:
+    """Julia's ``Base.version_slug``: the depot directory name for a
+    package's source tree, from its UUID and git tree hash."""
+    crc = crc32c(uuid.int.to_bytes(16, "little") + bytes.fromhex(tree))
+    slug = ""
+    for _ in range(5):
+        crc, d = divmod(crc, len(SLUG_CHARS))
+        slug += SLUG_CHARS[d]
+    return slug
+
+
+@cache
+def commits_by_slug(key: str) -> dict[str, list[str]]:
+    """Every commit in the clone, keyed by the depot slug of its tree."""
+    path = PACKAGES[key].path
+    project = (path / "Project.toml").read_text()
+    uuid = uuidlib.UUID(re.search(r'^uuid\s*=\s*"([^"]+)"', project, re.M)[1])
+    by_slug: dict[str, list[str]] = {}
+    for line in (git(path, "log", "--all", "--format=%H %T") or "").split("\n"):
+        if line:
+            sha, tree = line.split()
+            by_slug.setdefault(version_slug(uuid, tree), []).append(sha)
+    return by_slug
+
+
+def rev_from_slug(key: str, slug: str, inferred: str | None) -> str | None:
+    """The commit whose tree a depot slug names, preferring the inferred
+    one, then one on main, when several share a tree."""
+    candidates = commits_by_slug(key).get(slug, [])
+    if not candidates:
+        return None
+    if inferred in candidates:
+        return inferred
+    on_main = [c for c in candidates if c in first_parents(key)]
+    return (on_main or candidates)[0]
+
+
+# ----- Which packages a build took from where --------------------------------
+
+
+def entry_name(entry: str) -> str:
+    if "@" in entry and "/" not in entry:
+        return entry.split("@", 1)[0]
+    repo = entry.split("#", 1)[0]
+    return os.path.basename(repo).removesuffix(".git").removesuffix(".jl")
+
+
+@cache
+def nightly_upstream(coupler_commit: str) -> tuple[tuple[str, ...], bool]:
+    """The upstream entries the nightly pipeline at a ClimaCoupler commit
+    installs by default, and whether a build can override them through
+    ``UPSTREAM_PACKAGES``. Empty if the commit or file isn't found."""
+    text = git(COUPLER, "show", f"{coupler_commit}:{NIGHTLY_PIPELINE}")
+    if text is None:
+        return (), False
+    m = DEFAULT_LIST.search(text)
+    if m:
+        return tuple(m.group(1).split()), True
+    return tuple(PKG_ADD_MAIN.findall(text)), False
+
+
+def upstream_entries(job: dict) -> tuple[dict[str, str], str | None]:
+    """Each upstream package's entry for a job, by package name, and how
+    the build departs from the pipeline's default, if it does."""
+    default, overridable = nightly_upstream(job.get("commit") or "")
+    entries = list(default)
+    env = job.get("build_env") or {}
+    if overridable and "UPSTREAM_PACKAGES" in env:
+        entries = env["UPSTREAM_PACKAGES"].split()
+    added = [e for e in entries if e not in default]
+    names = {entry_name(e) for e in entries}
+    dropped = [entry_name(e) for e in default if entry_name(e) not in names]
+    override = None
+    if added or dropped:
+        parts = [re.sub(r"([0-9a-f]{8})[0-9a-f]{32}", r"\1", e) for e in added]
+        if dropped:
+            parts.append(f"{', '.join(dropped)} from the registry")
+        override = "; ".join(parts)
+    return {entry_name(e): e for e in entries}, override
+
+
+def entry_rev(key: str, entry: str, installed_at: datetime) -> str | None:
+    path = PACKAGES[key].path
+    if "@" in entry and "/" not in entry:
+        version = entry.split("@", 1)[1]
+        return git(
+            path, "rev-parse", "--verify", "-q", f"v{version}^{{commit}}"
+        )
+    if "#" in entry:
+        # A commit can be looked up; a branch's tip at the time can't
+        rev = entry.split("#", 1)[1]
+        if re.fullmatch(r"[0-9a-f]{7,40}", rev):
+            return git(path, "rev-parse", "--verify", "-q", f"{rev}^{{commit}}")
+        return None
+    return main_at(key, installed_at)
+
+
+# ----- Rows ------------------------------------------------------------------
 
 
 def calkit_run_rows() -> list[dict]:
@@ -220,6 +412,23 @@ def calkit_run_rows() -> list[dict]:
         run_date = parse_iso_datetime(Path(log).parent.name)
         with open(log) as f:
             lines = f.readlines()
+        logged = {}
+        for line in lines:
+            m = CALKIT_REV.search(line)
+            if m and m.group(1) in PACKAGES:
+                logged[m.group(1)] = m.group(2)
+        from_log = list(logged)
+        if not logged:
+            # What run.py picked: main's newest commit through the next day
+            until = (run_date + timedelta(days=1)).isoformat()
+            for key in CALKIT_RUN_PACKAGES:
+                logged[key] = git(
+                    PACKAGES[key].path,
+                    "rev-list",
+                    "-1",
+                    f"--until={until}",
+                    main_ref(key),
+                )
         row = {
             "date": run_date,
             "run_from": "calkit",
@@ -232,15 +441,15 @@ def calkit_run_rows() -> list[dict]:
             "buildkite_commit": None,
             "log_path": log_path,
             "has_log": bool(lines),
+            "upstream_override": None,
+            "revs_from_log": ", ".join(from_log),
         }
-        row.update(
-            {f"{k}_rev": v for k, v in repo_revs_for_time(run_date).items()}
-        )
+        row.update({f"{k}_rev": logged.get(k) for k in PACKAGES})
         rows.append(row)
     return rows
 
 
-def buildkite_rows() -> list[dict]:
+def buildkite_rows() -> tuple[list[dict], dict[str, int]]:
     # A job can be stored more than once if its build was retried and the
     # file was named by the build's finish time, so keep only the copy from
     # the latest build finish.
@@ -254,8 +463,14 @@ def buildkite_rows() -> list[dict]:
         ):
             jobs[job["id"]] = (job_fpath, job)
     rows = []
+    checks = {"checked": 0, "corrected": 0}
     for job_fpath, job in sorted(jobs.values()):
         run_date = parse_iso_datetime(job["created_at"])
+        installed_at = parse_iso_datetime(
+            job.get("init_started_at")
+            or job.get("build_created_at")
+            or job["created_at"]
+        )
         log_txt = job.get("raw_log_txt") or ""
         log_lines = log_txt.split("\n")
         commit = job.get("commit")
@@ -268,6 +483,26 @@ def buildkite_rows() -> list[dict]:
             if match:
                 build_number = build_number or int(match.group(1))
                 job_url = job_url or match.group(0)
+
+        entries, override = upstream_entries(job)
+        slugs = dict(DEPOT_SLUG.findall(ANSI.sub("", log_txt)))
+        revs = {"ClimaCoupler": commit}
+        from_log = []
+        for key, pkg in PACKAGES.items():
+            if key == "ClimaCoupler":
+                continue
+            entry = entries.get(pkg.name)
+            inferred = entry_rev(key, entry, installed_at) if entry else None
+            revs[key] = inferred
+            if pkg.name in slugs:
+                exact = rev_from_slug(key, slugs[pkg.name], inferred)
+                if exact:
+                    from_log.append(key)
+                    revs[key] = exact
+                    if entry and override is None:
+                        checks["checked"] += 1
+                        checks["corrected"] += exact != inferred
+
         row = {
             "date": run_date,
             "run_from": "buildkite",
@@ -280,17 +515,12 @@ def buildkite_rows() -> list[dict]:
             "buildkite_commit": commit,
             "log_path": Path(job_fpath).relative_to(ROOT).as_posix(),
             "has_log": bool(log_txt),
+            "upstream_override": override,
+            "revs_from_log": ", ".join(from_log),
         }
-        row.update(
-            {
-                f"{k}_rev": v
-                for k, v in repo_revs_for_time(
-                    run_date, climacoupler_override=commit
-                ).items()
-            }
-        )
+        row.update({f"{k}_rev": revs.get(k) for k in PACKAGES})
         rows.append(row)
-    return rows
+    return rows, checks
 
 
 def exclusion_reason(row: pd.Series) -> str | None:
@@ -303,25 +533,29 @@ def exclusion_reason(row: pd.Series) -> str | None:
         if isinstance(state, str) and state != "passed":
             return f"no SYPD printed (job {state})"
         return "no SYPD printed"
+    if isinstance(row["upstream_override"], str):
+        return f"not main: {row['upstream_override']}"
     return f"non-standard t_end ({row['t_end']})"
 
 
 def main() -> None:
-    for repo_path in REPOS.values():
-        fetch_repo_history(repo_path)
+    for pkg in PACKAGES.values():
+        fetch_repo_history(pkg.path)
 
-    df = pd.DataFrame(calkit_run_rows() + buildkite_rows())
+    bk_rows, checks = buildkite_rows()
+    df = pd.DataFrame(calkit_run_rows() + bk_rows)
     df = df.sort_values("date", kind="stable").reset_index(drop=True)
 
     # Normalize SYPD by the first one from a standard-length run. Runs of any
-    # other length keep their raw SYPD but get no speedup, so they drop out
-    # of the plot and summaries.
+    # other length, or against anything but main, keep their raw SYPD but get
+    # no speedup, so they drop out of the plot and summaries.
     standard = df["t_end"] == STANDARD_T_END
     baseline = df.loc[standard, "sypd"].dropna()
+    comparable = standard & df["upstream_override"].isna()
     df["speedup"] = None
     if len(baseline):
-        df.loc[standard, "speedup"] = (
-            df.loc[standard, "sypd"] / baseline.iloc[0]
+        df.loc[comparable, "speedup"] = (
+            df.loc[comparable, "sypd"] / baseline.iloc[0]
         )
     df["speedup"] = df["speedup"].astype(float)
     df["included"] = df["speedup"].notna()
@@ -333,18 +567,18 @@ def main() -> None:
         plotted["speedup"].div(plotted["speedup"].shift(1)).sub(1).mul(100)
     )
     changed_repos: dict[int, list[str]] = {i: [] for i in plotted.index}
-    for repo_name, gh_repo in GITHUB_REPOS.items():
-        rev = plotted[f"{repo_name}_rev"]
+    for key, pkg in PACKAGES.items():
+        rev = plotted[f"{key}_rev"]
         prev = rev.shift(1)
         changed = rev.notna() & prev.notna() & (rev != prev)
-        df[f"{repo_name}_diff_url"] = (
-            f"https://github.com/{gh_repo}/compare/"
+        df[f"{key}_diff_url"] = (
+            f"https://github.com/{pkg.gh_repo}/compare/"
             + prev[changed]
             + "..."
             + rev[changed]
         )
         for i in rev[changed].index:
-            changed_repos[i].append(repo_name)
+            changed_repos[i].append(key)
     df["repos_changed"] = pd.Series(
         {i: ", ".join(names) for i, names in changed_repos.items()},
         dtype=object,
@@ -370,8 +604,10 @@ def main() -> None:
         "log_path",
         "buildkite_job_id",
         "buildkite_commit",
-        *[f"{r}_diff_url" for r in GITHUB_REPOS],
-        *[f"{r}_rev" for r in GITHUB_REPOS],
+        "upstream_override",
+        "revs_from_log",
+        *[f"{k}_diff_url" for k in PACKAGES],
+        *[f"{k}_rev" for k in PACKAGES],
     ]
     df = df[columns]
     df["date"] = df["date"].map(lambda d: d.strftime("%Y-%m-%dT%H:%M:%S.%f%z"))
@@ -381,6 +617,10 @@ def main() -> None:
     print(
         f"{len(df)} runs, {int(df['included'].sum())} plotted; excluded:\n"
         + df["excluded_reason"].value_counts().to_string()
+    )
+    print(
+        f"depot paths in logs settled {checks['checked']} revisions inferred"
+        f" from main; {checks['corrected']} differed and were corrected"
     )
     print("wrote results/amip.csv")
 
