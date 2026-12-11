@@ -1,31 +1,31 @@
 # Most expensive GPU kernels in the nightly AMIP
 
-From the 2026-12-09 nightly, [build 1679](https://buildkite.com/clima/climacoupler-coarse-nightly-amip/builds/1679) of `climacoupler-coarse-nightly-amip` at ClimaCoupler.jl `d6268062`: the Nsight Systems kernel summary of the profiled steps of the `amip_progedmf_1m_land_he16` configuration, 6,124 ms of GPU kernel time in all. The top 25 of 399 kernels are shown; `results/amip-gpu-kernels-latest.csv` has them all.
+From the 2026-12-11 nightly, [build 1683](https://buildkite.com/clima/climacoupler-coarse-nightly-amip/builds/1683) of `climacoupler-coarse-nightly-amip` at ClimaCoupler.jl `5ea5b0fd`: the Nsight Systems kernel summary of the profiled steps of the `amip_progedmf_1m_land_he16` configuration, 4,582 ms of GPU kernel time in all. The top 25 of 322 kernels are shown; `results/amip-gpu-kernels-latest.csv` has them all.
 
 | # | Kernel | Source | GPU time (%) | Total (ms) | Calls | Avg (µs) |
 |--:|---|---|--:|--:|--:|--:|
-| 1 | `set_environment_1m_tendency` | `ClimaAtmos src_cache_microphysics_cache.jl:1391` | 10.1 | 620.2 | 120 | 5,168.0 |
-| 2 | `update_sgs_massflux_jacobian` | `ClimaAtmos src_prognostic_equations_implicit_manual_sparse_jacobian.jl:2785` | 6.6 | 405.6 | 80 | 5,070.2 |
-| 3 | `add_draft_tendencies` | `ClimaAtmos src_prognostic_equations_edmfx_sgs_flux.jl:73` | 6.4 | 393.8 | 80 | 4,922.9 |
-| 4 | `single_field_solve` | `ClimaCore src_MatrixFields_single_field_solver.jl:154` | 5.4 | 327.7 | 5,760 | 56.9 |
-| 5 | `set_precipitation_velocities` | `ClimaAtmos src_cache_microphysics_cache.jl:335` | 4.7 | 284.8 | 200 | 1,423.9 |
-| 6 | `(anonymous)` | `ClimaCore src_MatrixFields_field_matrix_solver.jl:454` | 3.7 | 226.9 | 2,160 | 105.0 |
-| 7 | `lw_group_solve_CUDA` |  | 3.3 | 202.8 | 1 | 202,821.8 |
-| 8 | `water_coupled_solve` | `ClimaAtmos src_prognostic_equations_implicit_water_coupled_solve.jl:94` | 3.2 | 195.7 | 6,400 | 30.6 |
-| 9 | `water_coupled_solve` | `ClimaAtmos src_prognostic_equations_implicit_water_coupled_solve.jl:67` | 3.2 | 194.0 | 5,760 | 33.7 |
-| 10 | `water_coupled_solve` | `ClimaAtmos src_prognostic_equations_implicit_water_coupled_solve.jl:132` | 2.9 | 176.9 | 7,840 | 22.6 |
-| 11 | `sw_group_solve_CUDA` |  | 2.6 | 157.4 | 1 | 157,357.2 |
-| 12 | `edmfx_sgs_vertical_advection_tendency` | `ClimaAtmos src_prognostic_equations_advection.jl:433` | 2.5 | 153.2 | 80 | 1,915.2 |
-| 13 | `(anonymous)` | `ClimaCore src_MatrixFields_field_matrix_solver.jl:480` | 2.0 | 122.6 | 1,840 | 66.7 |
-| 14 | `update_sgs_advection_jacobian` | `ClimaAtmos src_prognostic_equations_implicit_manual_sparse_jacobian.jl:2061` | 1.6 | 100.9 | 80 | 1,261.4 |
-| 15 | `sedimentation_rate_pair` | `ClimaAtmos src_prognostic_equations_advection.jl:816` | 1.6 | 98.2 | 320 | 306.9 |
-| 16 | `edmfx_sgs_diffusive_flux_tendency` | `ClimaAtmos src_prognostic_equations_edmfx_sgs_flux.jl:487` | 1.5 | 90.3 | 80 | 1,129.2 |
-| 17 | `predict_sgs_tracers` | `ClimaAtmos src_prognostic_equations_implicit_initialize_implicit_problem.jl:500` | 1.4 | 85.6 | 40 | 2,140.6 |
-| 18 | `update_sgs_massflux_jacobian` | `ClimaAtmos src_prognostic_equations_implicit_manual_sparse_jacobian.jl:2630` | 1.3 | 80.5 | 80 | 1,006.0 |
-| 19 | `water_coupled_solve` | `ClimaAtmos src_prognostic_equations_implicit_water_coupled_solve.jl:114` | 1.3 | 77.7 | 1,920 | 40.5 |
-| 20 | `solve_columns_in_loops` | `ClimaCore src_MatrixFields_field_matrix_solver.jl:812` | 1.2 | 74.7 | 1,040 | 71.9 |
-| 21 | `fill_column_max` | `ClimaAtmos src_cache_microphysics_cache.jl:93` | 1.2 | 73.7 | 1,200 | 61.4 |
-| 22 | `set_covariance_cache_loop` | `ClimaAtmos src_parameterized_tendencies_microphysics_cloud_fraction.jl:832` | 1.1 | 65.4 | 120 | 544.9 |
-| 23 | `set_prognostic_edmf_nonequilibrium_quantities` | `ClimaAtmos src_cache_prognostic_edmf_precomputed_quantities.jl:399` | 1.0 | 63.7 | 160 | 398.4 |
-| 24 | `horizontal_advection_tendency` | `ClimaAtmos src_prognostic_equations_advection.jl:107` | 1.0 | 58.8 | 40 | 1,469.7 |
-| 25 | `water_coupled_solve` | `ClimaAtmos src_prognostic_equations_implicit_water_coupled_solve.jl:123` | 0.9 | 57.7 | 3,520 | 16.4 |
+| 1 | `field_matrix_solve` | `ClimaCore src_MatrixFields_field_matrix_solver.jl:185` | 18.7 | 854.6 | 140 | 6,104.3 |
+| 2 | `update_advection_jacobian` | `ClimaAtmos src_prognostic_equations_implicit_manual_sparse_jacobian.jl:992` | 10.9 | 497.4 | 80 | 6,217.6 |
+| 3 | `set_environment_1m_tendency` | `ClimaAtmos src_cache_microphysics_cache.jl:1420` | 9.1 | 417.3 | 120 | 3,477.8 |
+| 4 | `edmfx_sgs_vertical_advection_tendency` | `ClimaAtmos src_prognostic_equations_advection.jl:428` | 3.8 | 172.7 | 80 | 2,158.3 |
+| 5 | `update_sgs_advection_jacobian` | `ClimaAtmos src_prognostic_equations_implicit_manual_sparse_jacobian.jl:2432` | 3.7 | 168.8 | 80 | 2,109.7 |
+| 6 | `set_precipitation_velocities` | `ClimaAtmos src_cache_microphysics_cache.jl:341` | 3.3 | 153.2 | 120 | 1,276.5 |
+| 7 | `update_diffusion_and_sgs_mass_flux_jacobian` | `ClimaAtmos src_prognostic_equations_implicit_manual_sparse_jacobian.jl:1786` | 3.1 | 140.9 | 80 | 1,761.2 |
+| 8 | `edmfx_entr_and_mass_flux_tendency` | `ClimaAtmos src_prognostic_equations_edmfx_sgs_flux.jl:143` | 2.9 | 130.6 | 80 | 1,632.7 |
+| 9 | `update_implicit_microphysics_jacobian` | `ClimaAtmos src_prognostic_equations_implicit_implicit_microphysics_jacobian.jl:221` | 2.3 | 105.7 | 80 | 1,321.2 |
+| 10 | `edmfx_sgs_diffusive_flux_tendency` | `ClimaAtmos src_prognostic_equations_edmfx_sgs_flux.jl:581` | 2.1 | 97.2 | 80 | 1,215.5 |
+| 11 | `sedimentation_rate_pair` | `ClimaAtmos src_prognostic_equations_advection.jl:822` | 1.9 | 88.5 | 160 | 553.1 |
+| 12 | `group_solve_CUDA` |  | 1.8 | 84.0 | 1 | 84,032.5 |
+| 13 | `predict_sgs_tracers` | `ClimaAtmos src_prognostic_equations_implicit_initialize_implicit_problem.jl:491` | 1.8 | 81.1 | 40 | 2,028.3 |
+| 14 | `set_prognostic_edmf_nonequilibrium_quantities` | `ClimaAtmos src_cache_prognostic_edmf_precomputed_quantities.jl:408` | 1.6 | 73.1 | 160 | 456.6 |
+| 15 | `implicit_vertical_transport_tendency` | `ClimaAtmos src_prognostic_equations_implicit_implicit_tendency.jl:418` | 1.5 | 70.7 | 80 | 883.2 |
+| 16 | `set_covariance_cache_loop` | `ClimaAtmos src_parameterized_tendencies_microphysics_cloud_fraction.jl:809` | 1.5 | 69.1 | 120 | 575.4 |
+| 17 | `group_solve_CUDA` |  | 1.5 | 67.5 | 1 | 67,505.6 |
+| 18 | `horizontal_advection_tendency` | `ClimaAtmos src_prognostic_equations_advection.jl:107` | 1.5 | 67.2 | 40 | 1,680.1 |
+| 19 | `set_updraft_microphysics_tendency_cache` | `ClimaAtmos src_cache_microphysics_cache.jl:1802` | 1.3 | 60.1 | 40 | 1,501.4 |
+| 20 | `update_sgs_u__and__a_jacobian` | `ClimaAtmos src_prognostic_equations_implicit_manual_sparse_jacobian.jl:2949` | 1.3 | 60.0 | 80 | 749.9 |
+| 21 | `edmfx_sgs_diffusive_flux_tendency` | `ClimaAtmos src_prognostic_equations_edmfx_sgs_flux.jl:745` | 1.2 | 56.1 | 80 | 701.9 |
+| 22 | `vertical_advection_of_water_tendency` | `ClimaAtmos src_prognostic_equations_water_advection.jl:98` | 1.1 | 50.3 | 80 | 628.2 |
+| 23 | `implicit_u__and_updraft_tendency` | `ClimaAtmos src_prognostic_equations_updraft_tendency.jl:463` | 0.9 | 42.8 | 80 | 534.7 |
+| 24 | `update_sedimentation_jacobian` | `ClimaAtmos src_prognostic_equations_implicit_manual_sparse_jacobian.jl:1422` | 0.9 | 41.3 | 80 | 516.6 |
+| 25 | `weighted_dss_internal` | `ClimaCore src_Spaces_dss.jl:184` | 0.8 | 38.6 | 800 | 48.2 |
