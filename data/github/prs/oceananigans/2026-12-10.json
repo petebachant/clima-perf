@@ -1,0 +1,162 @@
+[
+  {
+    "additions": 64,
+    "author": {
+      "id": "MDQ6VXNlcjc2NTc0MA==",
+      "is_bot": false,
+      "login": "giordano",
+      "name": "Mos\u00e8 Giordano"
+    },
+    "body": "While looking into compatibility with KA 0.10 in #5799 I found there were some tests gaps in Enzyme tests",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-27T10:59:18Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "708090",
+        "description": "Tests get priority in case of emergency evacuation",
+        "id": "MDU6TGFiZWwxMjQ3MDY0MTMx",
+        "name": "testing \ud83e\uddea"
+      }
+    ],
+    "mergedAt": "2026-12-10T01:20:32Z",
+    "number": 6598,
+    "title": "Test Enzyme gradients through grid metrics"
+  },
+  {
+    "additions": 91,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "Since #5401, the horizontal velocity derivatives that make up the strain rate tensor (`\u2202x_u`, `\u2202y_v`, `\u2202x_v`, `\u2202x_w`, `\u2202y_u`, `\u2202y_w`, `\u03a3\u2081\u2081`, `\u03a3\u2082\u2082`) have been taken at constant r. The strain rate is a physical quantity used to compute eddy viscosities (Smagorinsky, AMD, ...), so it must be evaluated at constant z.\n\nOn z-star grids the error is ~ (free-surface slope) \u00d7 \u2202u/\u2202z, which is usually small. On terrain-following grids the slope is O(1), and the error is large; see NumericalEarth/Breeze.jl#1251.\n\nThis PR switches those functions to the chain-rule-corrected `\u2202x`/`\u2202y` operators. These reduce to the r-derivatives on static grids, so nothing changes there. The viscous stress fluxes in `stencil_order_derivatives.jl` used these helpers for their transpose terms; they now call the r-derivatives explicitly, so the fluxes are unchanged and remain consistent with the diffusive fluxes from #5401.\n\nAdds a regression test: on a z-star grid with a sloped free surface and `u = z`, `\u03a3\u2081\u2081` is now zero to roundoff (it was ~0.1 before).\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T05:48:13Z",
+    "deletions": 22,
+    "labels": [],
+    "mergedAt": "2026-12-10T01:37:32Z",
+    "number": 6638,
+    "title": "Compute closure strain rates at constant z"
+  },
+  {
+    "additions": 40,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "With a Float32 grid, kernels see clock.time rounded to Float32. Near a\nrecord, the rounded time can need a different pair of records than the\nFloat64 host time used for paging, so kernels indexed outside the window\nof a partly in-memory FieldTimeSeries.\n\nFound while reviewing FjordSim.jl, which works around this; see https://github.com/CliMA/Oceananigans.jl/discussions/6594#discussioncomment-20128922. A reproducer test is included and fails on `main` before this change.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-03T16:57:18Z",
+    "deletions": 2,
+    "labels": [],
+    "mergedAt": "2026-12-10T01:38:32Z",
+    "number": 6650,
+    "title": "Page FieldTimeSeries at the kernel time type of the clock"
+  },
+  {
+    "additions": 14,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "ScalarDiffusivity and ScalarBiharmonicDiffusivity silently dropped\n`parameters` when `discrete_form = false`, so a function of\n(x, y, z, t, p) failed later with an obscure MethodError inside a kernel.\n\nFound while reviewing FjordSim.jl, which works around this; see https://github.com/CliMA/Oceananigans.jl/discussions/6594#discussioncomment-20128922. A reproducer test is included and fails on `main` before this change.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-03T16:57:23Z",
+    "deletions": 0,
+    "labels": [],
+    "mergedAt": "2026-12-10T01:38:57Z",
+    "number": 6651,
+    "title": "Throw ArgumentError when continuous-form diffusivities are given parameters"
+  },
+  {
+    "additions": 6,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "Follow-up to #6634, addressing https://github.com/CliMA/Oceananigans.jl/pull/6634#discussion_r4766420091.\n\n`time_step!` for `SSPRungeKutta3TimeStepper` sets `model.clock.stage = stage` at the start of each stage, and nothing changes it before `update_stage_state!` is called. So the `stage` argument is redundant: models can read `model.clock.stage`. This changes the signature to `update_stage_state!(model, callbacks)` and updates the `DecayModel` test accordingly.\n\nNote: external models that extend the 3-argument method (e.g. Breeze) need to switch to the 2-argument form.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-03T02:04:25Z",
+    "deletions": 6,
+    "labels": [],
+    "mergedAt": "2026-12-10T01:39:15Z",
+    "number": 6646,
+    "title": "Drop redundant stage argument from update_stage_state!"
+  },
+  {
+    "additions": 249,
+    "author": {
+      "id": "MDQ6VXNlcjUwNjI0NTIx",
+      "is_bot": false,
+      "login": "xkykai",
+      "name": "Xin Kai Lee"
+    },
+    "body": "Metal has no `Float64`, so on Metal `convert_to_device` converts the `Float64` numbers that `Adapt` reaches in the kernel arguments to `Float32`. Numbers passed in by the user (`parameters=(; \u03c4=1e-4)`, `Relaxation(rate=1/10days)`, `c .= 2.5 .* c`) then compile on Metal without an explicit `Float32`. Other architectures keep the float types they are given.\n\n- `Architectures.Float32Adaptor`, applied in `OceananigansMetalExt`'s `convert_to_device`.\n- A `Float32Adaptor` rule for `Float64` ranges, so evenly spaced `FieldTimeSeries` times reach kernels as `Float32`; the host copy stays `Float64`.\n- `Adapt` rules for `GaussianMask`, `PiecewiseLinearMask`, `CosineRampMask` and `LinearTarget`, plus rules so `GPUAdaptedFieldTimeSeries` and `GPUAdaptedTimeSeriesInterpolation` survive a second adaptation.\n- `test/unit/kernel_float_type.jl` checks that `Float32Adaptor` leaves no `Float64` in the kernel-visible components of models built with `Float64` parameters, and that all-`Float32` models compile no CPU kernel with a `Float64` value.\n- `test/metal/metal.jl` steps models with `Float64` parameters and with evenly and unevenly spaced `FieldTimeSeries` on Metal, and compares them with the CPU.\n\nLiterals inside user functions (`2\u03c0 * t`) and numbers in structs without an `Adapt` rule are not converted; the grids docs say so.\n\nCloses #6572\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABhty-fw",
+        "number": 6572,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6572"
+      }
+    ],
+    "createdAt": "2026-09-17T19:42:21Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-10T03:18:16Z",
+    "number": 6020,
+    "title": "Convert Float64 kernel arguments to Float32 on Metal"
+  },
+  {
+    "additions": 29,
+    "author": {
+      "id": "MDQ6VXNlcjMzNTQ3Njk3",
+      "is_bot": false,
+      "login": "simone-silvestri",
+      "name": "Simone Silvestri"
+    },
+    "body": "On a distributed `TripolarGrid` with more than one rank in x, a rank whose x-slice lies wholly on one side of the fold has no\nfold-line column to receive, and `fold_line_columns` returns the empty range `1:0`. The receive still launches `_copy_from_buffer!` on the\nempty view, so the kernel gets a zero `ndrange`, and the GPU launch configuration divides by it (`DivideError`). The CPU backend accepts a\nzero `ndrange`, which is why the CPU tests with `Partition(2, 2)` and `Partition(4, 2)` pass.\n\nChanges:\n\n- `copy_from_buffer!` returns without launching when the destination view is empty.\n\nFound on eORCA12 with `Partition(4, 8)` on 32 A100s. With the change, `Partition(1, 32)` ran 100 substeps and `Partition(2, 16)` and\n`Partition(4, 8)` ran 200. There is no new test because the failure needs MPI and a GPU together.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-23T18:30:02Z",
+    "deletions": 16,
+    "labels": [
+      {
+        "color": "7407c6",
+        "description": "Our plan for total cluster domination",
+        "id": "MDU6TGFiZWwxODI2Mzk1NzA2",
+        "name": "distributed \ud83d\udd78\ufe0f"
+      },
+      {
+        "color": "22d123",
+        "description": "Select this label to run the Distributed Buildkite tests",
+        "id": "LA_kwDOCRy_aM8AAAACrtl4lA",
+        "name": "Launch Distributed Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-10T11:42:28Z",
+    "number": 6574,
+    "title": "Skip empty fold-line receives on x-partitioned tripolar grids"
+  }
+]
