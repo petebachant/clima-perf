@@ -1,0 +1,64 @@
+[
+  {
+    "additions": 5802,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "Exponential integrators for the bulk microphysics steps: tested \u03c6 and matrix-exponential utilities, an exponential substep for the 1M solver, average 2M warm-rain tendencies, and 1M and 2M cell steps that integrate the microphysics together with the sedimentation through a cell. It is the CloudMicrophysics part of the time-stepping work in CliMA/ClimaAtmos.jl#4993. The names of the new options, types and functions are provisional.\n\n## What `main` gains\n\n- A box-model accuracy benchmark of the default 1M substep with pinned error statistics, and an optional exponential substep (`substep_solver = ExponentialSubstep()`): two of its substeps have smaller errors than three backward Euler substeps and take about as long on the GPU. Each sink of the joint vapor relaxation decays at most at the decay of its rate (cloud liquid and ice bounded by their pool at `(\u03b4\u0304/\u03b4)/\u03c4`, rain and snow at 5/4 of their rate per unit mass), so a pool that evaporates within a step does so at the rate of the scheme, independent of `q_min`.\n- Average 2M warm-rain tendencies (`LinearizedAverage` with `Microphysics2Moment`) that approach saturation monotonically at host steps longer than the 10 s condensation timescale, where the instantaneous tendencies oscillate. An optional `ThermodynamicConstraint` gives the latent-heat feedback of the host (`FixedDensityEnergy()` or `FixedPressureEnthalpy()`).\n- Direction-dependent cloud ice timescales for `cloud_ice_formation = TemperatureDependent()` in the joint vapor relaxation: where the vapor excess over ice changes sign within a substep, deposition and sublimation use the timescale of the averaged excess direction.\n- A branch-free, GPU-safe, `ForwardDiff`-compatible `ExponentialIntegrators` module (scalar \u03c6/\u03c8 functions, divided differences, and the 2\u00d72 Metzler matrix exponential with subnormal reciprocal guards), and coupled cell steps with sedimentation (`coupled_step_1m` with `Condensates1M`, and `coupled_step_2m` with `WarmRain2M` and optional multi-pass refinement, in which each pass evaluates its rates and matched decays at the mean of the previous pass) with non-negative vapor and sedimentation outflows and `ForwardDiff` Jacobians that are finite down to zero condensate and zero inflow.\n\nDefaults are unchanged: 1M `LinearizedAverage` with `BackwardEulerSubstep()` and the instantaneous 2M and P3 tendencies match `main` bitwise (18,000 results in Float64 and Float32), except 1M with `TemperatureDependent()` where the vapor excess over ice changes sign within a substep.\n\n## Commits\n\n1. **`Add ExponentialIntegrators module with \u03c6 functions and 2\u00d72 Metzler exponential`**: `ExponentialIntegrators` (`phi1_neg`, `phi2_neg`, `exp_phi1_phi2_neg`, `psi1_psi2_neg`, `dd_exp_phi1_phi2_neg`, `metzler_det`, `metzler_2x2_exp_phi1_phi2`), `Utilities.real_float_type`, `BigFloat`-referenced CPU tests, `ForwardDiff` tests, GPU kernel tests, and API docs.\n2. **`Add thermodynamic constraints, exponential 1M substep, and coupled 1M cell step`**: `ThermodynamicConstraint` (`FixedDensityEnergy`, `FixedPressureEnthalpy`, `SubstepThermodynamics`), `PhaseChangeHeating`, `phase_change_\u0394T`; `ExponentialSubstep()` with `ExponentialPropagator`, per-species vapor-sink bounds, bounded decays of the joint-relaxation sinks (the field `D` of `JointVaporTransfer`), and direction-dependent cloud ice timescales (`_conv_\u03c4_\u03c4_reverse_vap_to_q_icl`, `\u03c4_reverse_vap_to_q_icl`); `coupled_step_1m` (and exported `Condensates1M`) with residence-mean rate evaluation, sedimentation-matched vapor decays, closed-form melt bounding, and non-negative vapor/outflow guards; CPU/GPU, type-stability and zero-state `ForwardDiff` tests, and documentation.\n3. **`Add average 2M warm-rain tendencies and coupled 2M cell step`**: `bulk_microphysics_tendencies(LinearizedAverage(), Microphysics2Moment(), ...)` with joint liquid vapor relaxation and optional `ThermodynamicConstraint`; `WarmRain2M` and `coupled_step_2m` with sedimentation inflows/decays, optional multi-pass refinement (`passes = 1` default) whose matched decays use the mean at which each pass evaluates its rates, shared warm-rain mass/number helpers, and non-negative outflow guards; CPU/GPU, type-stability and zero-state `ForwardDiff` tests, and documentation.\n\n## Measured\n\nError of a box step in `n` substeps against 20,000 substeps, median / mean / max over 42 cases, limiters active:\n\n| n | backward Euler (default) | exponential |\n|:--- |:--- |:--- |\n| 1 | 0.096 / 0.119 / 0.439 | 0.047 / 0.074 / 0.310 |\n| 2 | 0.051 / 0.064 / 0.271 | 0.014 / 0.030 / 0.170 |\n| 3 | 0.032 / 0.045 / 0.194 | 0.009 / 0.021 / 0.116 |\n\n- 1M cell step, one step against 4000 (`FixedDensityEnergy`): median error 0.054 over 27 cells with steps of 10 s to 300 s (0.009 with four steps), and 0.144 over a scan of 200 cells with steps of 10 s to 600 s (0.019 with four steps).\n- 2M cell step against RK4 of the instantaneous tendencies with sedimentation, 30 cells (including three in dry air), steps of 30 s to 600 s, `FixedDensityEnergy`, median / mean / max over 120 cases:\n\n| passes | steps | masses | numbers |\n|:--- |:--- |:--- |:--- |\n| 1 | 1 | 0.014 / 0.090 / 0.854 | 0.058 / 0.234 / 1.91 |\n| 1 | 4 | 0.004 / 0.035 / 0.628 | 0.016 / 0.055 / 0.597 |\n| 2 | 1 | 0.005 / 0.032 / 0.676 | 0.015 / 0.080 / 1.57 |\n| 2 | 4 | 0.0006 / 0.005 / 0.219 | 0.0015 / 0.014 / 0.254 |\n\n  One step with two passes has about the mass errors of four steps with one pass, in half their time. The largest number error with two passes is that of the thin cloud at 80% relative humidity, whose droplets evaporate within the step.\n- Steady rain shaft (`D_sed` = 1/15 s\u207b\u00b9, 1 g/kg of rain, 50% relative humidity), evaporated mass over `rate \u0394t` with `JointVaporRelaxation` at 1, 10, 60, 300 and 600 s: 1.000, 0.994, 0.938, 0.714, 0.527 \u2014 matching `rate \u0394t \u03c6\u2081(-x)` within 1%, with `x` the ratio of `rate \u0394t` to the mass that saturates the cell.\n- The same shaft in the 2M cell step (0.03 and 1 g/kg of rain, steps of 1 s to 600 s) evaporates 0.5% to 20% more than `rate \u0394t \u03c6\u2081(-x)` with one pass, and between 0.9% less and 7.4% more with two.\n- Time on an Apple M3 GPU (Metal.jl, Float32, 2^20 points, at `74aaf3f7`): three exponential substeps take 1.5 times three backward Euler substeps (18.8 against 12.4 ns per point), and the cell step 1.46 times an exponential substep (8.5 against 5.8 ns). The 2M cell step takes 6.4 ns per point with one pass and 12.7 ns with two.\n\n## Verified\n\n- **Full CPU suite (`Pkg.test()`, Julia 1.13, on `ca95ab9a`)**: 359,177 passed, 0 failed, 26 broken (the broken tests are on `main` too), including `BigFloat` references, `ForwardDiff` Jacobians (at zero state too), type stability of the cell steps and the 2M average tendencies, dry-cell and heavy-shaft positivity and water-conservation stress tests, subnormal-input regressions, and `0 B` CPU allocations.\n- **GPU tests (NVIDIA A100, CUDA, Julia 1.13, at `74aaf3f7`)**:\n  - `test/gpu_tests.jl`: `305 / 305` `Float64` and `305 / 305` `Float32` (`610 / 610` pass, `0` errors).\n  - `test/gpu_clima_core_test.jl`: `0` inference failures across 1D/3D `Float64` and `Float32`.\n- **Formatting and docs**: `JuliaFormatter 2.10.1` idempotent across all changed `.jl` files; the docs build without errors. `StaticArrays` is added to `test/Project.toml`.\n\n## Left for later\n\n- The backward Euler substep can evaporate a pool past saturation where the pool empties and is refilled within a substep (present on `main`; the exponential substep bounds it). A fix changes default tendencies.\n- The joint vapor relaxation lets a little cloud condensate relax the vapor beyond its pool, so one long step evaporates too little of the precipitation next to it (both substeps and the cell step; the largest errors of the scan).\n- The melt bound of the cell step is a closed form: over 144 melting-snow cases, one step melts between 50% less and 11% more than a converged reference (median 10% less).\n- In the 1M cell step, rain that forms inside a cell by melting during a step evaporates from the next step on, so one long step evaporates less of a melt-fed shaft than its steady value. The bound of the vapor sinks by the mass at the start of the step plus the sedimentation inflow limits it.\n- Multi-pass refinement for the 1M cell step (`coupled_step_1m` has one pass).\n- Average tendencies for 2M with P3 ice; GPU timing on CUDA.\n",
+    "changedFiles": 26,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-29T06:07:03Z",
+    "deletions": 311,
+    "labels": [
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-11T06:25:51Z",
+    "number": 862,
+    "title": "Exponential integrators for the bulk microphysics steps"
+  },
+  {
+    "additions": 115,
+    "author": {
+      "id": "MDQ6VXNlcjExOTY2OTY=",
+      "is_bot": false,
+      "login": "trontrytel",
+      "name": "Anna Jaruga"
+    },
+    "body": "Small follow-up to https://github.com/CliMA/CloudMicrophysics.jl/pull/862 and part of cleanup described in https://github.com/CliMA/CloudMicrophysics.jl/issues/864. \n\nThis PR has no API or numerical-output changes for `ClimaAtmos` main or PR https://github.com/CliMA/ClimaAtmos.jl/pull/4993\n\n- **`_bound_melt` (`src/BulkMicrophysicsTendencies.jl`):** Mask inactive lanes (and cap at `prevfloat(one(q_min))`) before `log1p`, so complete unarrested melting (`f_melt == 1`, `removed == 1`) does not evaluate `log1p(-1) == -Inf` on untaken `ifelse.` branches. Added a `ForwardDiff.jacobian` regression test at warm complete melt in `test/bulk_cell_step_tests.jl`.\n- **2M cell-step tests (`test/bulk_cell_step_2m_tests.jl`):** Split `test_cell_step_2m` into smaller type-specialized `@noinline` helpers and uniformly type `(S, D)` as `(FT, FT)` to avoid triggering an LLVM `SLPVectorizer` crash (`Bus error: 10`) on Julia 1.11 `aarch64-apple-darwin` at default `-O2`.\n- **Benchmarks (`test/performance_tests.jl`):** Add timing, zero-allocation, and `JET.@test_opt` checks for `coupled_step_1m` and `coupled_step_2m` (1 and 2 passes) under `FixedDensityEnergy` and `FixedPressureEnthalpy`.",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-11T21:39:04Z",
+    "deletions": 17,
+    "labels": [
+      {
+        "color": "85ad9c",
+        "description": "All things that matter",
+        "id": "MDU6TGFiZWwzMjAxNzIwNTk5",
+        "name": "CI tests & docs"
+      },
+      {
+        "color": "A5E123",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACboRpdg",
+        "name": "Approved :four_leaf_clover:"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-11T22:53:05Z",
+    "number": 865,
+    "title": "Cleanup in tests"
+  }
+]

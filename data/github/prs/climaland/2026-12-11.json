@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 176,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Purpose\n\nMake the in-place screen-level diagnostics `t2m`, `q2m`, and `u10m` non-allocating, so that ClimaCoupler can call `ClimaLand.Diagnostics.compute_screen_level!` every land step for its 2 m temperature and humidity (CliMA/ClimaCoupler.jl#2263) without copying the computation into the coupler.\n\n## Content\n\n- `compute_screen_level!` materialized the screen-level values of each surface into a field of its own on every call. The surfaces after the first now accumulate their area- and conductance-weighted sums, `(; weighted, total)`, in a new cache variable `p.screen_level_sums` of `LandModel`, `SoilCanopyModel`, and `SoilSnowModel`, one surface per kernel; the last kernel adds the first surface and divides. Each kernel still evaluates a single surface, so no kernel carries the parameters and forcing of several surfaces.\n- The broadcasts hold `Val(name)` and the absent sums in closures, since a broadcast wraps them in a `Ref`, which allocates.\n- `screen_level_mean` is built from `screen_level_sums`, `add_screen_level_sums`, and `finish_screen_level_mean`, which sum in the same order as before, so the diagnostics are bitwise unchanged.\n- The signature of `compute_screen_level!` is unchanged.\n\nAllocations per in-place call on an 18 \u00d7 36 global `LandModel` (CPU):\n\n| | before | after |\n|---|---|---|\n| default | 62,600 B | 0 B |\n| `--check-bounds=yes` | | 0 B |\n| `--code-coverage=user` | | 0 B |\n| `-O0` | 125,384 B | 27,904 B |\n\n`-O0` code allocates in proportion to the number of points.\n\n## Tests\n\n- Zero-allocation checks of the in-place `t2m` for a standalone soil (`test/diagnostics/diagnostics_tests.jl`) and a `LandModel` (`test/integrated/full_land.jl`), on CPUs with optimization on.\n- `SoilCanopyModel` and `SoilSnowModel` diagnostics equal `screen_level_mean` over the materialized surfaces (`test/integrated/soil_canopy_lsm.jl`, `test/integrated/soil_snow.jl`).\n- Locally: `drivers.jl`, `diagnostics_tests.jl`, `soil_snow.jl`, `soil_canopy_lsm.jl`, `lsms.jl`, and `full_land.jl` pass; `t2m`, `q2m`, and `u10m` of a `LandModel` are bitwise equal to those of `main`.\n",
+    "changedFiles": 13,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-10T08:14:05Z",
+    "deletions": 59,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-11T22:48:29Z",
+    "number": 2010,
+    "title": "Compute the screen-level diagnostics without allocating"
+  }
+]

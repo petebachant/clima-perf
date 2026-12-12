@@ -1,0 +1,70 @@
+[
+  {
+    "additions": 105,
+    "author": {
+      "id": "U_kgDOBdh4bA",
+      "is_bot": false,
+      "login": "ph-kev",
+      "name": "Kevin Phan "
+    },
+    "body": "This PR is made entirely from a LLM. \n\nThere are latency from nested field view in slice loops. See the reproducer below.\n\n```julia\nENV[\"CLIMACOMMS_DEVICE\"] = \"CUDA\"\nimport ClimaComms; ClimaComms.@import_required_backends\nimport ClimaCore: CommonSpaces, DataLayouts, Fields, Geometry\nspace = CommonSpaces.ExtrudedCubedSphereSpace(Float32; z_elem = 8, z_min = 0, z_max = 1,\n    radius = 1, h_elem = 2, n_quad_points = 2, staggering = CommonSpaces.CellCenter())\nu = copy(Fields.coordinate_field(space).z); out = similar(u)\nc3(v) = v.components.data.:1\npointwise!(out, u) = DataLayouts.foreach_column(out, u) do out, u\n    v = @. Geometry.Covariant3Vector(2 * u) # temporary kept in registers\n    @. out = c3(v)\nend\nnested!(out, u) = DataLayouts.foreach_column(out, u) do out, u\n    v = @. Geometry.Covariant3Vector(2 * u)\n    @. out = v.components.data.:1 # field of a field of the temporary\nend\n@time ClimaComms.@cuda_sync ClimaComms.device(space) pointwise!(out, u) # \u2248 3\u20136 s with or without the fix\n@time ClimaComms.@cuda_sync ClimaComms.device(space) nested!(out, u) # \u2248 45 s on main, \u2248 1 s with the fix\n```\n\nRunning this on the `main` branch and this branch gives\n\n```julia-repl\n# this branch\njulia> @time ClimaComms.@cuda_sync ClimaComms.device(space) pointwise!(out, u) # \u2248 3\u20136 s with or without the fix\n2.344763 seconds (7.43 M allocations: 383.451 MiB, 4.72% gc time, 97.05% compilation time: <1% of which was recompilation)\n\njulia> @time ClimaComms.@cuda_sync ClimaComms.device(space) nested!(out, u) # \u2248 45 s on main, \u2248 1 s with the fix\n1.425680 seconds (3.64 M allocations: 190.442 MiB, 94.75% compilation time: <1% of which was recompilation)\n\n# main branch\njulia> @time ClimaComms.@cuda_sync ClimaComms.device(space) pointwise!(out, u) # \u2248 3\u20136 s with or without the fix\n2.463271 seconds (7.43 M allocations: 383.056 MiB, 3.46% gc time, 97.31% compilation time: <1% of which was recompilation)\n\njulia> @time ClimaComms.@cuda_sync ClimaComms.device(space) nested!(out, u) # \u2248 45 s on main, \u2248 1 s with the fix\n43.422724 seconds (374.85 M allocations: 16.960 GiB, 23.50% gc time, 99.84% compilation time: <1% of which was recompilation)\n```",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-02T19:58:41Z",
+    "deletions": 5,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-11T00:03:28Z",
+    "number": 2745,
+    "title": "Flatten nested field views of register arrays"
+  },
+  {
+    "additions": 9,
+    "author": {
+      "id": "U_kgDOChCSqA",
+      "is_bot": false,
+      "login": "imreddyTeja",
+      "name": "Teja Reddy"
+    },
+    "body": "Julia's heuristic will not specialize when\na type is just passed through. This makes almost\nno difference to runtime or compilation time with\njulia 1.13 because the function gets inlined. In 1.10, the function does not. Forcing the specialization on 1.10 improves runtime a bit, but does not change compilation times\n\n\nThis came up when investigating why the UnrolledUtilities downstream tests were failing. The failure only happened on 1.10, which climacore does not run the inference tier tests with. \n<!-- Provide a clear description of the content -->\n\n- [x] Code follows the [style guidelines](https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/) OR N/A.\n- [x] Unit tests are included OR N/A.\n- [x] Code is exercised in an integration test OR N/A.\n- [x] Documentation has been added/updated OR N/A.\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-08T23:31:39Z",
+    "deletions": 2,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-11T01:19:07Z",
+    "number": 2752,
+    "title": "Specialize `\u2202f\u2202\u03be_at_nodal_point` on `FT`"
+  },
+  {
+    "additions": 3,
+    "author": {
+      "id": "U_kgDOBdh4bA",
+      "is_bot": false,
+      "login": "ph-kev",
+      "name": "Kevin Phan "
+    },
+    "body": "This PR updates the `perf` pipeline to use Julia v1.13, updater the land and coupler commits, and remove the hacks regarding Makie since that is fixed already.",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-11T00:44:01Z",
+    "deletions": 8,
+    "labels": [],
+    "mergedAt": "2026-12-11T23:25:01Z",
+    "number": 2755,
+    "title": "Update perf pipeline to use Julia v1.13"
+  }
+]
