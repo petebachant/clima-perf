@@ -1,0 +1,91 @@
+[
+  {
+    "additions": 23,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "Closes #2259\n\nThe land's `Interfacer.get_field(sim, Val(:runoff))` now calls `ClimaLand.Soil.Runoff.get_total_runoff` (CliMA/ClimaLand.jl#1991, released in ClimaLand 1.17.0) instead of adding `get_surface_runoff` and `get_subsurface_runoff` itself, so it also works with `SurfaceRunoff` and `NoRunoff`, not only TOPMODEL. This follows up on the review of #2186.\n\nThe ClimaLand compat goes to 1.17 (root, AMIP, and CMIP), and the AMIP and CMIP manifests move from ClimaLand 1.16.0 to 1.17.0. The runoff itself is unchanged, but the new ClimaLand release changes land behavior in coupled runs (e.g., the TOPMODEL `fmax` fill and the night-time albedo); see its [NEWS](https://github.com/CliMA/ClimaLand.jl/blob/v1.17.0/NEWS.md).",
+    "changedFiles": 8,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOEn8xDc8AAAABmLLYjg",
+        "number": 2259,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkzMTAzMjU1MTc=",
+          "name": "ClimaCoupler.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/ClimaCoupler.jl/issues/2259"
+      }
+    ],
+    "createdAt": "2026-12-10T20:57:20Z",
+    "deletions": 21,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-12T02:01:04Z",
+    "number": 2269,
+    "title": "Use ClimaLand's `get_total_runoff`"
+  },
+  {
+    "additions": 554,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## 2 m temperature and humidity from each surface's flux profiles\n\nClimaAtmos reads the screen-level (2 m) air temperature `sfc_conditions.T_2m` for its `tas` diagnostic and expects the coupler to write it. In coupled runs it stayed NaN, so `tas` fell back to the bottom-cell temperature, and the coupler had no near-surface humidity diagnostic. The surface humidity the coupler passes to the atmosphere, `q_vap_sfc`, is the humidity at the surface itself, which differs from the 2 m air humidity.\n\nThis PR computes the 2 m air temperature `T_2m` and specific humidity `q_2m` of each surface from the Monin\u2013Obukhov profiles of that surface's own flux solve and averages them over the surfaces weighted by area, like the fluxes. These are the CMIP `tas` and `huss`.\n\n### Method\n\n- Surfaces whose fluxes the coupler computes (prescribed and slab ocean, prescribed and ClimaSeaIce sea ice, Oceananigans; on the boundary space and on the exchange grid): `get_surface_fluxes` builds the SurfaceFluxes inputs, solves, and calls `SurfaceFluxes.screen_level_values` on the same solve.\n- Integrated land: ClimaLand's `t2m` and `q2m` diagnostics (`ClimaLand.Diagnostics.compute_screen_level!`), the means over soil, snow, and canopy weighted by area and heat conductance, evaluated into the land cache right after each land step.\n- Bucket: fluxes and profile state come from one `ClimaLand.turbulent_fluxes_at_a_point` solve; `ClimaLand.screen_level_values` writes into a pre-allocated buffer.\n\n### Changes\n\n- `get_surface_fluxes` returns `T_2m` and `q_2m`; `update_flux_fields!` and `FluxCalculator.add_screen_level_values!` add them to the new coupler fields `T_2m` and `q_2m`, weighted by area. `turbulent_fluxes!` resets them, and the overlapped surfaces cache their share.\n- Exchange-grid polygons store `T_2m` and `q_2m` and scatter them to the boundary space with the fluxes.\n- The ClimaAtmos extension writes `T_2m` to `sfc_conditions.T_2m`, so `tas` reports the 2 m temperature.\n- Coupler diagnostic `huss`, with the reduction and period of `F_turb_energy`.\n- Compat: SurfaceFluxes 1.5 (first release with `screen_level_values`), ClimaAtmos 0.43.2 (first release with `sfc_conditions.T_2m`).\n- Docs (`fluxcalculator.md`, `interfacer.md`) and `NEWS.md`.\n\n**Checkpoints:** coupler checkpoints written before this change lack `T_2m` and `q_2m` and cannot be restored.\n\n### Not changed\n\n`q_vap_sfc` and the ClimaAtmos CAPE diagnostic. Lifting CAPE's parcel from 2 m, with `T_2m` and `q_2m`, would be a ClimaAtmos change.\n\n### Related\n\nCliMA/ClimaLand.jl#2010 makes ClimaLand's in-place `t2m`/`q2m` non-allocating (ClimaLand 1.17.1). With earlier ClimaLand versions, the integrated-land call allocates a field per surface on each land step; the values are the same.\n\n### Tests\n\n- Unit tests for `get_surface_fluxes` against `SurfaceFluxes.screen_level_values`, the area weighting, the overlap schedule, and the `huss` diagnostic.\n- `climaland_tests.jl`: the integrated land's `T_2m` and `q_2m` equal ClimaLand's `compute_t2m!` and `compute_q2m!`.\n- `intersection_grid_test.jl`: exchange-grid scatter of `T_2m` and `q_2m`.\n",
+    "changedFiles": 22,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-08T20:12:09Z",
+    "deletions": 109,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-12T05:35:16Z",
+    "number": 2263,
+    "title": "Store 2 m temperature and humidity from each surface's flux profiles"
+  },
+  {
+    "additions": 70,
+    "author": {
+      "id": "MDQ6VXNlcjg4NTUyNTg=",
+      "is_bot": false,
+      "login": "dennisYatunin",
+      "name": "Dennis Yatunin"
+    },
+    "body": "## Purpose\n\nThe CMIP extension's `scalar_weighted_dss!` reimplements ClimaCore's weighted DSS of scalar fields with ClimaCore's internal DSS functions. It avoids loading the local geometry of the boundary space. ClimaCore v1.2.0 (CliMA/ClimaCore.jl#2743) removes those internal functions, so the extension fails with it. Its `Spaces.weighted_dss!` also reads no local geometry for scalar data. This PR uses ClimaCore's weighted DSS instead.\n\n## Disclosure\n\nThis PR and its description were mostly generated using Claude.\n\n## Content\n\n- `flux_weight_coverage!` and the flux normalization of `scatter_poly_fluxes_to_boundary!` apply the DSS with `Utilities.apply_dss!`, which calls `Spaces.weighted_dss!`. Like `scalar_weighted_dss!`, it does nothing when the buffer is `nothing`.\n- The weighted DSS gives bitwise the same results as `scalar_weighted_dss!`, which is removed.\n- The compat entries require ClimaCore v1.2.0. With ClimaCore v1.1.0, the CPU ocean flux driver allocates 2.66 MB, above its 100 KB limit (build [10006](https://buildkite.com/clima/climacoupler-ci/builds/10006)).\n- The AMIP and CMIP manifests use ClimaCore v1.2.0 and this week's releases of ClimaAtmos (v0.43.3), RRTMGP (v1.3.0), ClimaSeaIce (v0.7.7), ClimaTimeSteppers (v1.1.0), ClimaUtilities (v0.1.36), and CloudMicrophysics (v0.51.2).\n- The prognostic EDMF atmosphere configs load the orographic gravity wave drag from ClimaAtmos's precomputed artifacts (`raw_topo`), which were built with the same parameters. In ClimaAtmos v0.43.3, the online preprocessing (`raw_topo_online`) samples the raw topography every 7.5 km, and at `h_elem` 4 and 6 it ran for more than 50 minutes without finishing (build [10038](https://buildkite.com/clima/climacoupler-ci/builds/10038)).\n- Every test passed in climacoupler-ci build [10039](https://buildkite.com/clima/climacoupler-ci/builds/10039).",
+    "changedFiles": 10,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-03T01:36:54Z",
+    "deletions": 132,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-12T12:23:14Z",
+    "number": 2255,
+    "title": "Use ClimaCore's weighted DSS for exchange-grid fluxes"
+  }
+]
