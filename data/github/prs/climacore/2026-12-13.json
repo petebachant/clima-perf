@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 179,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Why\n\n1. **Host kernel-launch overhead from recursive `is_subscope`:** `DataLayouts.foreach_slice` evaluates `DataLayouts.is_subscope(DataScope(D), scope)` for every argument on every CUDA kernel launch. For CUDA scopes (`ThisKernel`, `ThisBlock`, `ThisSubBlock`), the fallback walked `partition` recursively, and the `ThisSubBlock{N}` / `ThisSubBlock{N, B}` constructors were not marked `@inline`. On large multi-field column kernels (such as ClimaAtmos AMIP `foreach_column` sweeps), this prevented constant-folding on the host and caused repeated runtime dispatches and allocations per launch.\n2. **Sub-warp barrier deadlock / undefined behavior:** For `N <= 32`, `DataLayouts.synchronize(::ThisSubBlock{N})` called `CUDA.sync_warp()` with the full warp mask (`0xffffffff`) rather than the calling thread's active sub-warp lanes. On partial warps or whenever sibling sub-warps sharing a 32-thread warp follow different control-flow paths (e.g., per-column early exit or different loop trip counts on grids with `z_elem <= 31`), synchronizing all 32 lanes deadlocks or invokes undefined behavior.\n\n## Changes\n\n- `ext/cuda/scopes.jl`:\n  - Add `@inline` O(1) `DataLayouts.is_subscope` methods for `ThisKernel`, `ThisBlock`, and `ThisSubBlock`, matching the `partition` hierarchy with zero method ambiguities.\n  - Mark `ThisSubBlock{N}` and `ThisSubBlock{N, B}` constructors `@inline`.\n  - Move `subwarp_lanes(::ThisSubBlock{N})` from `ext/cuda/shuffles.jl` to `ext/cuda/scopes.jl` and pass `subwarp_lanes(scope)` to `CUDA.sync_warp` in `DataLayouts.synchronize(::ThisSubBlock{N})` for `N <= 32`.\n- `test/DataLayouts/gpu_cuda_threadblocks.jl`:\n  - Verify O(1) `is_subscope` agrees with the `partition` chain across all scope pairs (`@inferred`, 226/226 checks, 0 method ambiguities).\n  - Verify `DataLayouts.synchronize` on sub-warps (`Nv in (2, 4, 8, 10, 16, 31)`, `Nh in (1, 3)`) completes cleanly when sibling sub-warps execute different barrier counts.\n\n## Effects\n\n- Eliminates ~20.4 ms and ~1.62 MB of host kernel-launch overhead per timestep on ClimaAtmos flagship AMIP (`he16ze79`, NVIDIA A100), increasing full-step throughput by ~1.54\u00d7 (`98.8 ms \u2192 64.3 ms/step`, `4.90 \u2192 7.64 SYPD`).\n- Makes sub-warp `foreach_column` kernels (`N <= 32`) safe under partial warps and per-column control-flow divergence.\n",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-12T18:18:21Z",
+    "deletions": 18,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-13T03:24:15Z",
+    "number": 2757,
+    "title": "Make CUDA is_subscope O(1) and mask sub-warp synchronize to active lanes"
+  }
+]
