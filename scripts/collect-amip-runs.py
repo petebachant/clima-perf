@@ -230,6 +230,79 @@ def parse_t_end(lines: list[str]) -> str | None:
     return t_end
 
 
+# Buildkite stamps each log line with its time in ms
+BK_TIMESTAMP = re.compile(r"_bk;t=(\d+)")
+# ClimaCoupler's @timed_log lines for the setup stages that run before the
+# coupling loop, one after the other, from 2026-10-05 on (CliMA/ClimaCoupler.jl
+# #2144), e.g. ``[ Info: Set up CoupledSimulation (10 min 37.8 s, 112.077 GiB,
+# compile 8 min 47.5 s)``
+COMPILED_STAGES = ("Set up CoupledSimulation", "First coupling step")
+COMPILE_TIME = re.compile(r"\bcompile ([^,)]*)")
+JULIA_DURATION = re.compile(r"([\d.]+)\s*(hours?|h|min|ms|s)\b")
+DURATION_UNITS = {
+    "hours": 3600,
+    "hour": 3600,
+    "h": 3600,
+    "min": 60,
+    "s": 1,
+    "ms": 1e-3,
+}
+
+
+def parse_julia_duration(s: str) -> float | None:
+    """Seconds in a duration as Julia prints it, e.g. ``7 min 3.2 s``."""
+    parts = JULIA_DURATION.findall(s)
+    if not parts:
+        return None
+    return sum(float(v) * DURATION_UNITS[u] for v, u in parts)
+
+
+def parse_startup_times(lines: list[str]) -> tuple[float | None, float | None]:
+    """Minutes an AMIP run took to reach its coupling loop, and to compile.
+
+    Time to first step is the wall time from the Buildkite command line that
+    launches Julia (``srun julia ...``) to ``Starting coupling loop``, read
+    from Buildkite's per-line timestamps. It covers loading packages, setting
+    up the simulation, and the two warmup steps that ClimaCoupler runs before
+    the loop to compile it, so it includes I/O and other setup as well as
+    compilation.
+
+    Compile time is the sum of the compile times logged for setting up the
+    coupled simulation and its first step, which only logs since 2026-10-05.
+    It leaves out compilation while loading packages, before setup starts.
+
+    Either is None when the log doesn't have what it needs, e.g. a log saved
+    without timestamps, or a job that failed before its loop started.
+    """
+    t_launch = t_loop = None
+    stamp = None
+    compile_s = {}
+    for line in lines:
+        m = BK_TIMESTAMP.search(line)
+        if m:
+            stamp = int(m.group(1))
+        text = ANSI.sub("", line)
+        if t_launch is None and "srun julia" in text:
+            t_launch = stamp
+        elif t_launch is not None and t_loop is None:
+            if "Starting coupling loop" in text:
+                t_loop = stamp
+            for stage in COMPILED_STAGES:
+                if f"Info: {stage}" in text and stage not in compile_s:
+                    c = COMPILE_TIME.search(text)
+                    if c:
+                        compile_s[stage] = parse_julia_duration(c.group(1))
+    ttfs = None
+    if t_launch is not None and t_loop is not None:
+        ttfs = (t_loop - t_launch) / 60_000
+    compile_min = None
+    if len(compile_s) == len(COMPILED_STAGES) and all(
+        v is not None for v in compile_s.values()
+    ):
+        compile_min = sum(compile_s.values()) / 60
+    return ttfs, compile_min
+
+
 # ----- When each commit reached main -----------------------------------------
 
 
@@ -443,6 +516,9 @@ def calkit_run_rows() -> list[dict]:
             "run_from": "calkit",
             "sypd": parse_sypd(lines),
             "t_end": parse_t_end(lines),
+            # Calkit's logs don't stamp each line, so neither can be timed
+            "time_to_first_step_min": None,
+            "compile_min": None,
             "job_state": None,
             "buildkite_build": None,
             "buildkite_url": None,
@@ -519,11 +595,14 @@ def buildkite_rows() -> tuple[list[dict], dict[str, int]]:
                         checks["checked"] += 1
                         checks["corrected"] += exact != inferred
 
+        ttfs, compile_min = parse_startup_times(log_lines)
         row = {
             "date": run_date,
             "run_from": "buildkite",
             "sypd": parse_sypd(log_lines),
             "t_end": parse_t_end(log_lines),
+            "time_to_first_step_min": ttfs,
+            "compile_min": compile_min,
             "job_state": job.get("state"),
             "buildkite_build": build_number,
             "buildkite_url": job_url,
@@ -554,7 +633,24 @@ def exclusion_reason(row: pd.Series) -> str | None:
     return f"non-standard t_end ({row['t_end']})"
 
 
+def check_package_repos() -> None:
+    """Stop if a package's folder isn't its own git repo.
+
+    In an uninitialized submodule's empty folder, git falls back to this
+    project's own repo, so every revision lookup would quietly resolve
+    against the wrong history.
+    """
+    for pkg in PACKAGES.values():
+        top = git(pkg.path, "rev-parse", "--show-toplevel")
+        if top is None or Path(top).resolve() != pkg.path.resolve():
+            raise SystemExit(
+                f"{pkg.path.relative_to(ROOT)} is not a git repo of its own;"
+                " run `git submodule update --init` first"
+            )
+
+
 def main() -> None:
+    check_package_repos()
     for pkg in PACKAGES.values():
         fetch_repo_history(pkg.path)
 
@@ -612,6 +708,8 @@ def main() -> None:
         "speedup",
         "percent_change",
         "repos_changed",
+        "time_to_first_step_min",
+        "compile_min",
         "t_end",
         "job_state",
         "buildkite_build",

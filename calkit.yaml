@@ -350,6 +350,8 @@ pipeline:
           storage: git
         - path: figures/amip-speedup.json
           storage: git
+        - path: figures/amip-time-to-first-step.json
+          storage: git
     analyze-engagement:
       description: >
         Count external engagement with CliMA's products per quarter: paper
@@ -651,6 +653,16 @@ figures:
     title: Flagship AMIP speedup
     description: Flagship AMIP benchmark (16 horiz. elem.) SYPD over time
       normalized by the start of performance tracking.
+    stage: analyze
+  - path: figures/amip-time-to-first-step.json
+    title: Flagship AMIP time to first step
+    description: >
+      Wall time for the nightly flagship AMIP benchmark (16 horiz. elem.) to
+      go from launching Julia to its coupling loop: loading packages,
+      setting up, and the two warmup steps that compile the loop. Compile
+      time, the part of setup and the first step spent compiling, is
+      overlaid from 2026-10-05, when ClimaCoupler started logging it. Same
+      runs as the speedup figure, from the first nightly on 2026-01-14.
     stage: analyze
   - path: figures/external-engagement.json
     title: External engagement
@@ -1024,7 +1036,9 @@ datasets:
     description: >
       One row per flagship AMIP benchmark (16 horiz. elem.) run behind
       figures/amip-speedup.json, including runs left out of it and why,
-      with Buildkite build and log links and per-package diff links.
+      with Buildkite build and log links and per-package diff links, plus
+      each nightly run's time to first step and compile time behind
+      figures/amip-time-to-first-step.json.
     stage: collect-amip-runs
   - path: results/external-citations.csv
     title: External citation events
