@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 4322,
+    "author": {
+      "id": "MDQ6VXNlcjE0MjkwNDQ1",
+      "is_bot": false,
+      "login": "sajjadazimi",
+      "name": "Sajjad Azimi"
+    },
+    "body": "Adds `numerics/`, a suite that runs in every PR build (Buildkite `Numerics` group) and compares the numerics against the last merged commit: whether a change makes the time stepping better or worse, not just whether it changes the output. It uses only public config keys, so it runs unchanged on branches that rework the time stepping.\n\n**Experiments** (`numerics/experiments.yml`): BOMEX, DYCOMS-RF01, RICO, TRMM, GABLS (EDMF columns), and an atmosphere at rest (dry, and with EDMF + 1M).\n\n**What it measures** (definitions in `numerics/README.md`):\n- **Convergence:** error per prognostic variable after a 240 s window from states of a 0.5 s reference run, for dt = 1\u2013240 s; the error at the production dt and the observed order, with 2 and 10 Newton iterations, and in Float32. A short window is used because over whole cases the error is dominated by chaos.\n- **Stability:** the whole case at the production dt and above.\n- **Oscillation and robustness:** lag-1 autocorrelation of step increments from a spun-up state; single steps from perturbed states.\n- **Reference run:** last-3-hour means and timing-insensitive features (peaks, heights reached, event times), against the baseline.\n- **Rest state:** |w| and temperature drift after the initial adjustment.\n\n**Output:** a PDF summary plus one PDF per experiment, as build artifacts. Gates are warn or report-only for now, so the suite never fails the build; gates can be promoted to enforce once their metrics prove stable. Baselines come from the merged commit's results, published with the reproducibility bundle.\n\n**Findings so far:**\n- **The suite finds an instability in TRMM with Float64:** at the production dt (120 s), the Float64 run crashes at 2.6 h with negative pressure, while Float32 (the precision of the existing CI job) completes. Cause: below q_rai \u2248 1e-20, where CloudMicrophysics clips the rain size distribution, rain evaporation runs at a fixed rate however little rain there is. The cut-off `\u03f5_numerics(FT) = cbrt(floatmin(FT))` is 2.8e-103 in Float64 and 2.3e-13 in Float32, so this only happens in Float64. There, the implicit-microphysics Jacobian term `tend / max(q_rai, \u03f5_numerics)` reaches about 1e74 near the updraft top, and the linear solve diverges. With the Float32 floor (2.3e-13) in that term, the Float64 run completes. The fix is left to a follow-up PR.\n- With EDMF, a column at rest develops a persistent near-surface updraft (area 0.23, w \u2248 0.4 m/s) and the lowest level cools by 1.7 K in the first hour.\n\n**Draft:** gate thresholds are calibrated from the first full builds.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
+    "changedFiles": 14,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-09T21:52:43Z",
+    "deletions": 2,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-14T22:08:49Z",
+    "number": 5047,
+    "title": "Add a numerics suite: time-step convergence, stability and conservation in every PR build"
+  }
+]

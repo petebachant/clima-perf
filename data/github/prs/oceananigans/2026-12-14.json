@@ -1,0 +1,65 @@
+[
+  {
+    "additions": 42,
+    "author": {
+      "id": "MDQ6VXNlcjc2NTc0MA==",
+      "is_bot": false,
+      "login": "giordano",
+      "name": "Mos\u00e8 Giordano"
+    },
+    "body": "I followed the pattern from https://github.com/PRONTOLab/GB-25/pull/323",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-10T12:08:33Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-14T10:20:41Z",
+    "number": 6679,
+    "title": "Build approved fork pull requests on Buildkite through ci/pr-<N>"
+  },
+  {
+    "additions": 40,
+    "author": {
+      "id": "MDQ6VXNlcjY3NTkzODYx",
+      "is_bot": false,
+      "login": "whitleyv",
+      "name": "Victoria Whitley Clark"
+    },
+    "body": "Closes #6680. Closes #6014.\n\nMakes \u03f5 scale with the field like \u03b2 and \u03c4, the other parameters in the Z-WENO weights: \u03b1 = C (1 + (\u03c4 / (\u03b2 + \u03f5))\u00b2).\n\nBefore \u03f5 was a fixed at 1e-8, so where cell-to-cell differences were below ~1e-4, \u03f5 dominated and `WENO` fell back to `UpwindBiased` of the same order. Instead, this PR sets \u03f5 = 1e-8 \u03c4, so that everything scales together and we don't get different weights if you happened to use kg vs. mg in your tracer units.\n\nIt also bounds \u03c4 / (\u03b2 + \u03f5) by 1e8 in every float type, which replaces the Float32/BFloat16 guard from #6015. \n\nWith this scaling, we had to have a floor for \u03f5 for when \u03c4 = 0: `floatmin(FT)` for the CPU and GPU divisions, and `floatmin(Float32)` for `ConvertingDivision{Float32}`, Reactant's default, which takes the reciprocal in Float32. \n\n### The MWE from #6680\n\nThe tracer advected once around a periodic domain with `WENO(order=5)`, min(c) / A:\n\n| A | 1 | 1e-2 | 1e-4 | 1e-6 | 1e-8 |\n|---|---|---|---|---|---|\n| main | \u22126.5e-6 | \u22126.1e-4 | \u22128.8e-2 | \u22129.6e-2 | \u22129.6e-2 |\n| this PR | \u22127.2e-22 | \u22127.2e-22 | \u22127.2e-22 | \u22127.2e-22 | \u22127.2e-22 |\n\n Before we were getting dependence based on the magnitude of A, but now everything is the same as it should be. (Also confirmed on `WENO` orders 3-11.)\n\nResults will only change in previous runs where neighboring cells differ by less than about 1e-4 in the field's units, including in the tails of a tracers of larger order magnitude (ie. A=1 above). For fields of order 1 the change is small: u moved by 6e-6 out of 1.9 in a 2D turbulence run.\n\nThis doesn't remove WENO's own undershoot so positivity still needs `bounds`.\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABRq2ZOw",
+        "number": 6014,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6014"
+      },
+      {
+        "id": "I_kwDOCRy_aM8AAAABnMps4w",
+        "number": 6680,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6680"
+      }
+    ],
+    "createdAt": "2026-12-10T22:39:18Z",
+    "deletions": 17,
+    "labels": [],
+    "mergedAt": "2026-12-14T18:19:30Z",
+    "number": 6681,
+    "title": "Scale the Z-WENO regularization with \u03c4 so WENO weights don't depend on the field's amplitude"
+  }
+]
