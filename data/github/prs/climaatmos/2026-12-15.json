@@ -1,0 +1,52 @@
+[
+  {
+    "additions": 20,
+    "author": {
+      "id": "MDQ6VXNlcjYwMDQ5ODM3",
+      "is_bot": false,
+      "login": "nefrathenrici",
+      "name": "Nat Efrat-Henrici"
+    },
+    "body": "This PR trims two slow Buildkite CI bottlenecks, bringing the MPI baroclinic-wave restart chain from ~38 min down to ~14 min and the CPU `Allocations budget` jobs from ~45 min down to ~7 to 25 min. Neither change alters reproducibility results.\n\n### Changes\n- Set `t_end: \"5days\"` in `config/mpi_configs/mpi_make_restart.yml`, since `restart_mpi_baroclinic_wave.yml` restarts from `day5.0.hdf5` and days 5 to 10 were unused\n- Shorten `t_end` from `20days` to `12days` in `config/mpi_configs/restart_mpi_baroclinic_wave.yml`, still past baroclinic wave breaking\n- Bump `slurm_ntasks` from 2 to 6 and `slurm_mem` from `16G` to `32G` on both MPI restart steps in `.buildkite/full_pipeline.yml`. If this increases wait times it can be reverted.\n- Replace the duplicate `@allocated` and `@timev` steps in `perf/flame.jl` with a single `@timed` call\n- Switch the 8 CPU `Allocations budget` steps in `.buildkite/full_pipeline.yml` to `numerics_sphere_he6ze31.yml` and drop `h_elem: 12` from the 6 flame-only `bm_*.yml` configs (`bm_default.yml` and `bm_aquaplanet_progedmf.yml` keep `h_elem: 12` since `Timestep cost` shares them)\n- Lower `allocs_limit` in `perf/flame.jl` for `flame_diagnostics` (from `10_482_624` to `1_400_000`) and `flame_default_1m` (from `64_112` to `30_000`), since those allocations scale with grid size while the other 6 jobs are constant",
+    "changedFiles": 10,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-11T22:47:06Z",
+    "deletions": 24,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-15T20:22:45Z",
+    "number": 5050,
+    "title": "Speed up MPI restart chain and CPU allocations budget CI jobs"
+  },
+  {
+    "additions": 218,
+    "author": {
+      "id": "MDQ6VXNlcjQzMTQ4MTk1",
+      "is_bot": false,
+      "login": "Julians42",
+      "name": "Julian F. Schmitt"
+    },
+    "body": "Bug fix. With 1M/2M microphysics, set_covariance_cache_and_cloud_fraction! ended with set_sgs_moments_and_cloud_fraction! which called the quadrature closure for every cloud model. This overwrote the MLCloud and GridScaleCloud cloud fractions when 1M microphysics is used. \n\nAs jobs with GridScaleCloud or MLCloud and 1M/2M microphysics (rcemipii_box_CRM_1M) will now have different outputs, I also bumped the ref counter. \n\n<!--- THESE LINES ARE COMMENTED -->\n## Purpose \n<!--- One sentence to describe the purpose of this PR, refer to any linked issues:\n#14 -- this will link to issue 14\nCloses #2 -- this will automatically close issue 2 on PR merge\n-->\n\n\n## To-do\n<!---  list of proposed tasks in the PR, move to \"Content\" on completion \n- Proposed task\n-->\n\n\n## Content\n<!---  specific tasks that are currently complete \n- Solution implemented\n-->\n\n\n<!---\nReview checklist\n\nI have:\n- followed the codebase contribution guide: https://clima.github.io/ClimateMachine.jl/latest/Contributing/\n- followed the style guide: https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/\n- followed the documentation policy: https://github.com/CliMA/policies/wiki/Documentation-Policy\n- checked that this PR does not duplicate an open PR.\n\nIn the Content, I have included \n- relevant unit tests, and integration tests, \n- appropriate docstrings on all functions, structs, and modules, and included relevant documentation.\n\n-->\n\n----\n- [ ] I have read and checked the items on the review checklist.\n",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-14T06:47:55Z",
+    "deletions": 30,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-15T22:47:01Z",
+    "number": 5054,
+    "title": "Dispatch the final cloud-fraction update on the cloud model"
+  }
+]

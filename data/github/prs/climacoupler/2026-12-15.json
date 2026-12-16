@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 158,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "This PR fixes two problems with restarts:\n\n- With `restart_cache = true`, a restart should continue the original run exactly, but CMIP runs don't.\n- With `restart_cache = false`, a restart is only approximate, but it should start from the checkpointed state. Parts of the atmosphere start from the initial condition instead.\n\nCMIP Changes:\n\n- We now checkpoint the forcing the coupler writes into the ocean and sea ice, not just the Oceananigans and ClimaSeaIce states.\n- `update_state!` is now always called before the ocean steps. \n    - This one I'm not sure we really need; it is added because a restarted ocean always refreshes halos etc. The frazil calculation sets freezing ocean temperatures to the freezing point after the ocean's last `update_state!`, so the first stage of the next step was slightly off. In practice, I don't think this changes much, and it costs slightly more per step.\n- Extend the CMIP restart test: two runs restarted from different checkpoints must match the ocean, sea ice, and land of the run they restart from. \n    - I had to skip comparing the atmosphere because regridding to it on the GPU isn't reproducible. Once https://github.com/JuliaGeo/ConservativeRegridding.jl/pull/166 is in, we can add this.\n\nAtmos changes:\n\n- Recompute the atmosphere's precomputed quantities after restoring its state.\n- Extend the state-only test to check the atmosphere's temperature.",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-14T22:23:23Z",
+    "deletions": 74,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-15T18:55:42Z",
+    "number": 2276,
+    "title": "Fix CMIP restarts and state-only restarts"
+  }
+]

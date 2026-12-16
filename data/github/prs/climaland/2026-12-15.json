@@ -1,0 +1,119 @@
+[
+  {
+    "additions": 397,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Why\n\n`ClimaLand` previously exposed only broadband surface albedo and split broadband `SW_d` 50/50 between PAR and NIR in `compute_PAR!` and `compute_NIR!`. When coupled to an atmospheric radiation solver whose surface VIS/NIR ratio differs from 50/50, land and atmosphere disagree on reflected shortwave energy, producing a ~4 W/m\u00b2 surface shortwave energy error over land.\n\n## Effect on AMIP simulations\n\n- **Default (`spectral_sw = false`):** Bitwise identical (`0 ULP`, falling back to `SW_d / 2` in `compute_PAR!` and `compute_NIR!`).\n- **Coupled two-band AMIP runs:** Provides the land-side VIS/NIR albedos and optional `SW_d_vis`/`SW_d_nir` driver fields required for conserving two-band atmosphere\u2013land SW coupling, cutting the ~4.0\u20134.6 W/m\u00b2 land\u2013atmosphere surface SW closure error to <= 0.14 W/m\u00b2 when paired with two-band atmospheric fluxes.\n\n## Summary\n\n- Add `ClimaLand.surface_albedo_par` and `ClimaLand.surface_albedo_nir` helpers returning `p.canopy.radiative_transfer.{par,nir}.refl` on `LandModel`/`SoilCanopyModel` and falling back to broadband `surface_albedo` on other models.\n- Add opt-in `spectral_sw::Bool = false` to `CoupledRadiativeFluxes` (`initialize_drivers` allocates `:SW_d_vis` and `:SW_d_nir` only when `true`).\n- Route `compute_PAR!` and `compute_NIR!` via compile-time `hasproperty` checks with zero CPU allocations.\n- Update `docs/src/APIs/Drivers.md`, `docs/src/APIs/canopy/RadiativeTransfer.md`, `NEWS.md` (`#2014`), and `Float32`/`Float64` tests (`0 B` allocs, night invariance, and `0-ULP` fallback).\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-12T01:45:41Z",
+    "deletions": 17,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-15T05:57:22Z",
+    "number": 2014,
+    "title": "Add PAR/NIR surface albedo helpers and opt-in spectral SW coupled drivers"
+  },
+  {
+    "additions": 144,
+    "author": {
+      "id": "MDQ6VXNlcjIyMTYwMjU3",
+      "is_bot": false,
+      "login": "AlexisRenchon",
+      "name": "Alexandre Alexis Renchon"
+    },
+    "body": "Fixes for #2012, opened against its branch so they can be merged into it (or cherry-picked in part).\n\n## Needed for green CI on #2012\n- **Core tests.** `canopy_sw_rt_beer_lambert` now sums all reflections between canopy and ground, so `trans` is `T / (1 - \u03b1_c \u03b1_g)` rather than `exp(-K LAI \u03a9)`. `test_bigleaf_parameterizations.jl` lines 72 and 76 still asserted the single-pass formulas (3 failures in `ci / 1.13 - ubuntu-latest - core` and `downgrade 1.10 - core`). Updated them to the new solution; the conservation check is unchanged.\n- **Docbuild.** `RadiativeTransfer.md` lists `EnvBeerLambertModel`, its `{FT}(domain, toml_dict; \u2026)` constructor and `canopy_sw_rt_env_beer_lambert`, which had no docstrings (`no docs found` in the docbuild log). Added them.\n\n## Optional cleanups\n- `canopy_ground_sw_fractions(T, \u03b1_leaf, \u03b1_g)`: the canopy-ground solution shared by both Beer-Lambert schemes, replacing two identical copies. It runs the same operations in the same order, so results are bit-identical and long run 5241 still applies. Drops the unused `S_abs` and the commented-out `@assert`.\n- Docstrings: `env_canopy_radiation_parameters` (new); `EnvBeerLambertParameters` header (`G <: EnvGFunction`) and field units; Env `compute_fractional_absorbances!` (typo, no clumping index, mentions diffuse fraction); `compute_G(::EnvGFunction)` no longer claims to clip `cos\u03b8s`; `update_radiative_transfer!` no longer says every model mixes leaves and stems; whitespace in the existing `compute_G` docstrings restored to `main`. `EnvGFunction` and the helper added to the API page.\n- `beer_model.md`: removed a stray code fence after the first paragraph (it shifted every fence below it), fixed `$\\Omega$` and the `\\leq 1` delimiter, typos, the 1/3 list numbering; marked the clumping index as `BeerLambertModel` only and added the diffuse-fraction inputs to the table.\n- NEWS: link text said #2011; indentation now matches other entries; notes the `BeerLambertModel` change to `trans` and the new `leaf_fAPAR(p, radiative_transfer)` signature.\n- Mock `p` in the new `leaf_fAPAR` test now nests `biomass` under `canopy`.\n- Constructor signature `where {FT <: AbstractFloat}` to match the other models.\n\n## Checked\n- `test/standalone/Vegetation/test_bigleaf_parameterizations.jl` locally: 60/60 pass (Julia 1.12.7), including the Env testsets with the artifact installed.\n- The radiative transfer API page alone through Documenter: no missing docs or unresolved references (a deliberately undocumented entry is flagged, so the check works).\n- JuliaFormatter 2.10.1 over the repo: no changes.\n\nNot run locally: the full docs build (including rendering of `beer_model.md`) and the rest of the test suite; CI on this PR covers those.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 7,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-15T18:14:03Z",
+    "deletions": 61,
+    "labels": [],
+    "mergedAt": "2026-12-15T18:22:55Z",
+    "number": 2018,
+    "title": "Fix tests, docstrings and docs for EnvBeerLambertModel (into #2012)"
+  },
+  {
+    "additions": 540,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "### Why\nIn `ClimaLand.Canopy.canopy_sw_rt_two_stream`, the Dickinson (1983) / Sellers (1985) inhomogeneous direct-beam solution divided by $\\sigma = (\\overline{\\mu} K)^2 + c^2 - b^2$ without guarding the removable singularity where direct extinction approaches the diffuse eigenvalue ($\\overline{\\mu} K = \\sqrt{b^2 - c^2} = \\overline{\\mu} h$). For standard CLM NIR leaf/stem optical properties, this resonance occurs near $\\cos\\theta_s \\approx 0.874$, which sunlit tropical and subtropical canopies cross daily.\n\nIn `Float32` coupled AMIP runs, bare `Float64` literals (`0.5`, `1`, `pi`, `4`) promoted `b`, `c`, `h`, $\\sigma$, $h_1\\text{\u2013}h_6$, and $\\exp(-h L \\Omega)$ to `Float64` while $s_2$ and $\\exp(-K L \\Omega)$ stayed in `Float32`. Evaluating $(h_1/\\sigma)\\exp(-K L \\Omega) + h_2\\exp(-h L \\Omega)$ near $|\\sigma| \\sim 10^{-11}\\text{\u2013}10^{-8}$ amplified `Float32` roundoff by $1/|\\sigma| \\sim 10^{10}$, injecting $\\pm 3\\times 10^5\\ \\mathrm{W\\,m^{-2}}$ radiative spikes into canopy and topsoil layers, driving canopy temperatures negative (`NaN` fluxes), and crashing coupled simulations. Pure `Float32` evaluation also exposed $O(\\overline{\\mu} K)$ cancellation in Sellers' unfactored boundary combinations at low sun / nighttime ($K = 10^6$) and $1/\\alpha_{\\mathrm{soil}}$ blowup in $u_1$ as $\\alpha_{\\mathrm{soil}} \\to 0$.\n\n### What & Effect\n- **Uniform `FT` precision, factored boundary terms, and analytic telescoping**: Keep all arithmetic inside `canopy_sw_rt_two_stream` in `FT` (spelling out `zero(FT)` and `one(FT)`), factor $\\mu_h = \\sqrt{\\max((1 - \\omega)(b + c), 0)}$ and $\\sigma = (\\overline{\\mu} K - \\mu_h)(\\overline{\\mu} K + \\mu_h)$, clear $\\alpha_{\\mathrm{soil}}$ from $u_1$ (`\u03b1d\u2081`, eliminating the `\u03b1_soil` clamp), apply the exact identity $\\sigma + p_3 p_4 = c^2$ in the boundary combination (`r_bc = q\u2081 - \u03b1_soil * (q\u2084 + one(FT))`), and telescope the discrete layer absorption sum analytically to the canopy top ($L = 0$) and bottom ($L = \\mathrm{LAI}$) boundary fluxes (removing the `n_layers` loop and 63 `exp` calls per band while preserving `n_layers` in the signature for API compatibility).\n- **Consistent singularity regularization**: Branchlessly shift $K$ away from $h$ by $\\delta = 3\\sqrt{\\varepsilon_{\\mathrm{mach}}}$ whenever $|\\overline{\\mu} K - \\mu_h| < \\delta$ *before* computing $\\beta_0$, $d$, $f$, $\\sigma$, $s_2$, $p_3$, $p_4$, and $\\exp(-K L \\Omega)$, preserving exact pole cancellation and radiative energy conservation. Across $N = 10^5$ random `Float32` samples verified against `BigFloat`, this eliminates $O(10^5\\ \\mathrm{W\\,m^{-2}})$ near-pole spikes. At the pole, across about 85,000 random `Float32` parameter sets, the shift changes the flux fractions by up to `4e-4` in `abs` and `9e-4` in `trans`, and they jump across the pole by up to `8e-4` in `abs` and `1.3e-3` in `trans` (in `Float64`, the change is up to `3e-8` and the jump up to `6e-8`; at the first AMIP pole point, the `Float32` jump is `3.4e-4` in `abs` and `5e-4` in `trans`). The fix also reduces low-sun/nighttime (`|\u0394\u03bc| > 0.1`) max error from `0.083` to `2.3e-5`, and keeps off-pole accuracy within `Float32` roundoff (`1e-3 < |\u0394\u03bc| < 0.1` max `5.8e-5` vs `main`'s accidental `Float64` intermediates at `7.6e-6`).\n- **Docs, `NEWS.md`, tests, and patch release**: Document the regularization and boundary evaluation in the docstring and `twostream_model.md`, mark `n_layers` as currently unused in the `TwoStreamParameters` and `TwoStreamModel` docstrings, add a `NEWS.md` entry, add `Float32`/`Float64` regression tests in `test/standalone/Vegetation/test_two_stream.jl` (`AMIP_POLE_CASES`, exact $\\sigma = 0$ poles, `n_layers` telescoping invariance, seeded `Xoshiro(42)` physicality and direct `Float32`-vs-`Float64` parity, and CPU/GPU `Field` broadcast parity, to roundoff off the pole and to within the pole jump at it), and bump to `v1.17.2` in a separate commit (`Release v1.17.2`).\n\n### Verification\n- `test/standalone/Vegetation/test_two_stream.jl` (CPU): `9,875 / 9,875` pass\n- `test/standalone/Vegetation/conservation.jl` (CPU): `8 / 8` pass\n- `test/standalone/Vegetation/test_bigleaf_parameterizations.jl` (CPU): `50 / 50` pass\n- `test/integrated/land_radiation.jl` (CPU): `46 / 46` pass\n- Total local CPU verification: `9,979 / 9,979` pass; `JuliaFormatter v2.10.1` clean; CUDA GPU tests deferred to Buildkite CI.\n\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-15T08:31:10Z",
+    "deletions": 203,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-15T19:21:37Z",
+    "number": 2016,
+    "title": "Fix removable singularity and Float32 cancellation in two-stream canopy radiation"
+  },
+  {
+    "additions": 520,
+    "author": {
+      "id": "MDQ6VXNlcjY1OTc5MjA1",
+      "is_bot": false,
+      "login": "kmdeck",
+      "name": ""
+    },
+    "body": "<!--- THESE LINES ARE COMMENTED -->\r\n## Purpose \r\n- Adds an \"environmental\" Beer Lambert model which read leaf albedo from a map (derived from environmental conditions, see https://github.com/CliMA/ClimaArtifacts/pull/208) and leaf angular properties from the toml (also predicted in https://github.com/CliMA/ClimaArtifacts/pull/208).\r\n- Makes this the default\r\n- Removes PFT dependence\r\n\r\nOn main:\r\nhttps://buildkite.com/clima/climaland-long-runs/builds/5236\r\nSW_u: RMSE: 8.06 bias: 0.789\r\nGPP: RMSE: 1.18 bias:-0.0115\r\n\r\nThis branch: https://buildkite.com/clima/climaland-long-runs/builds/5241\r\nSW_u: RMSE: 7.73, bias: -0.608\r\nGPP: RMSE: 1.21, bias = 0.063\r\n\r\n## To-do\r\n\r\n\r\n## Content\r\n<!---  specific tasks that are currently complete \r\n- Solution implemented\r\n-->\r\n\r\n\r\n<!---\r\nReview checklist\r\n\r\nI have:\r\n- followed the codebase contribution guide: https://clima.github.io/ClimateMachine.jl/latest/Contributing/\r\n- followed the style guide: https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/\r\n- followed the documentation policy: https://github.com/CliMA/policies/wiki/Documentation-Policy\r\n- checked that this PR does not duplicate an open PR.\r\n\r\nIn the Content, I have included \r\n- relevant unit tests, and integration tests, \r\n- appropriate docstrings on all functions, structs, and modules, and included relevant documentation.\r\n\r\n-->\r\n\r\n----\r\n- [ ] I have read and checked the items on the review checklist.\r\n",
+    "changedFiles": 17,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-11T03:23:02Z",
+    "deletions": 81,
+    "labels": [
+      {
+        "color": "30B5F0",
+        "description": "Add this label to run benchmarks on clima",
+        "id": "LA_kwDOGiZe4s8AAAABmdySXA",
+        "name": "Run benchmarks"
+      },
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-15T20:50:15Z",
+    "number": 2012,
+    "title": "Data-derived leaf optical properties for a Beer-Lambert type model"
+  },
+  {
+    "additions": 17,
+    "author": {
+      "id": "MDQ6VXNlcjIyMTYwMjU3",
+      "is_bot": false,
+      "login": "AlexisRenchon",
+      "name": "Alexandre Alexis Renchon"
+    },
+    "body": "Three small fixes for #2009 (\"Add perched water table\"). This PR merges into its branch.\n\n**1. `z_frost` drifted in the Richards + TOPMODEL path.** The Richards method of `update_infiltration_water_flux!` did `z_frost += -depth` and never reset it, so every update moved the frost table down by one soil depth. The reported water table depth (`wtd`) grew without bound, and the saturated fraction and subsurface runoff decayed toward zero. Below is the 50 m column of the Richards TOPMODEL test, with the cache updated three times:\n\n| update | `z_frost` before | `wtd` before | `z_frost` after | `wtd` after |\n|---|---|---|---|---|\n| 1 | \u221250 m | 35.3 m | \u221250 m | 35.3 m |\n| 2 | \u2212100 m | 85.3 m | \u221250 m | 35.3 m |\n| 3 | \u2212150 m | 135.3 m | \u221250 m | 35.3 m |\n\nIt is now `z_frost = -depth`. The test updates the cache a second time and checks that `z_frost` stays at the bottom. `EnergyHydrology` is unaffected because `column_reduce!` overwrites `z_frost` there.\n\n**2. The `R_s` check in the EnergyHydrology TOPMODEL test was flaky.** The expected field is built on the land-masked global space, so its ocean values are uninitialized memory, and the exact `==` passed or failed at random. In one failing run, 26,354 points differed, none of them on land. It now uses the test's own `is_approx(\u2026, land_mask)`, as the neighbouring checks do. `test/standalone/Soil/runoff.jl` passed twice in a row.\n\n**3. JuliaFormatter 2.10.1** on the two diagnostics files, which fixes the failing `format` job.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-15T23:11:54Z",
+    "deletions": 11,
+    "labels": [],
+    "mergedAt": "2026-12-15T23:25:10Z",
+    "number": 2019,
+    "title": "Fixes for #2009: Richards frost table drift, flaky runoff test, formatting"
+  }
+]
