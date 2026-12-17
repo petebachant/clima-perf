@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 75,
+    "author": {
+      "id": "MDQ6VXNlcjYwMDQ5ODM3",
+      "is_bot": false,
+      "login": "nefrathenrici",
+      "name": "Nat Efrat-Henrici"
+    },
+    "body": "This PR removes the NullBroadcasts dependency from ClimaTimeSteppers and uses `nothing` instead of `NullBroadcasted`.\n\n### Changes\n- Return `nothing` from `fused_raw_increment` when the index range is empty or all coefficients are zero, and handle `nothing` in `fused_increment`, `fused_increment!`, `assign_fused_increment!`, and `assign_with_increments!`\n- Replace `NullBroadcasted()` with `nothing` in `src/solvers/imex_ark.jl`\n- Replace the `0` sentinel with `nothing` and `!isnothing` checks in `src/solvers/imex_ssprk.jl` so empty `fused_raw_increment` results skip addition\n- Remove NullBroadcasts from `Project.toml`, `test/Project.toml`, `docs/Manifest.toml`, and `src/ClimaTimeSteppers.jl`\n- Update `test/unit/fused_increment.jl` for `nothing` and add tests for zero-coefficient `assign_fused_increment!` and `assign_with_increments!`",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-16T00:31:35Z",
+    "deletions": 57,
+    "labels": [
+      {
+        "color": "18d546",
+        "description": "",
+        "id": "LA_kwDOEDQfX88AAAACsi6r2w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T22:59:31Z",
+    "number": 468,
+    "title": "Remove NullBroadcasted usage and NullBroadcasts dependency"
+  }
+]

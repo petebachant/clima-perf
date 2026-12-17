@@ -1,0 +1,81 @@
+[
+  {
+    "additions": 10,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Adds five papers that run their simulations with Oceananigans to the \"Publications using Oceananigans\" list in `docs/src/index.md`:\n\n- Xu, Campbell & Poulin (2026), [Turing instability of a closed nutrient-phytoplankton-zooplankton-detritus model](https://doi.org/10.48550/arXiv.2611.10221), arXiv preprint\n- Das & Chatterjee (2026), [Wind-stratification controls on energy pathways to mixed layer deepening by Langmuir circulation](https://doi.org/10.1063/5.0340765), *Physics of Fluids*\n- Stenner, Harder & Peitz (2026), [Sparse sensor placement in multi-agent reinforcement learning control of Rayleigh-B\u00e9nard convection](https://doi.org/10.48550/arXiv.2606.30238), arXiv preprint\n- Wu (2026), [Vertical transport at curved ocean fronts](https://doi.org/10.1575/1912/73006), PhD thesis, MIT\u2013WHOI\n- Wu, Middleton, Tarry, D'Asaro & Mahadevan (2025), [Curvature-induced subduction in a cyclonic eddy](https://doi.org/10.1175/JPO-D-25-0063.1), *Journal of Physical Oceanography*\n\nEach entry is placed in the list by its publication date.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-16T04:19:38Z",
+    "deletions": 0,
+    "labels": [
+      {
+        "color": "d2b48c",
+        "description": "The sacred scrolls",
+        "id": "MDU6TGFiZWwxMjU1NjMxNjM1",
+        "name": "documentation \ud83d\udcdc"
+      }
+    ],
+    "mergedAt": "2026-12-16T05:10:21Z",
+    "number": 6705,
+    "title": "Add five papers to the list of publications using Oceananigans"
+  },
+  {
+    "additions": 436,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Part 3 of 4 splitting #6110. #6153 and #6162 have merged.\n\n## What\n\n- New `top_pressure` keyword for `HydrostaticFreeSurfaceModel` and `NonhydrostaticModel`: the weight of a solid top (e.g. an ice shelf) on the fluid beneath it, as a kinematic pressure added to the hydrostatic pressure of every column. It accepts a `TopPressure`, or anything that can `set!` a `Field{Center, Center, Nothing}`, and is stored in `model.pressure.top_pressure` (hydrostatic) or `model.pressures.top_pressure` (nonhydrostatic).\n- `TopPressure(reference_tracers)` computes the pressure from the model's buoyancy when the model is built, so a fluid with the reference stratification is at rest beneath the top.\n- `top_pressure_potential(grid, buoyancy, reference_tracers)` returns the pressure as a 2D `Field{Center, Center, Nothing}`, for users who want to inspect or change it.\n- A `top_pressure` on a grid without an immersed top throws an `ArgumentError`, as does a `top_pressure` in a `NonhydrostaticModel` without a `hydrostatic_pressure_anomaly`.\n- The hydrostatic pressure kernel that integrates downward from the immersed top is also used by the `NonhydrostaticModel`, for `pHY\u2032`.\n- `(Center, Face, Face)` nodes beneath an immersed top reduce over y before z, like `(Face, Center, Face)`, so y-faces at `k = Nz + 1` see wet columns.\n- A face between two partial cells whose wet intervals overlap by less than the minimum fractional cell height is now closed. Before, it was left open with the full cell thickness, giving a thin slit with an oversized face area.\n\n## Equations\n\nThe top pressure is the difference, at the topmost wet cell of each column, between two hydrostatic pressures computed for the reference tracers:\n\n$$\\Phi(x, y) = p^r - p^m ,$$\n\n- $p^r$ is the pressure integrated from the top of the domain as if there were no immersed top.\n- $p^m$ is the pressure the model computes, integrated from the top height $r^t(x, y)$ only.\n\nThe model then uses $p_{HY}' = p^m + \\Phi$. The pressure therefore equals the reference pressure in every wet cell, and the reference state has no horizontal pressure gradient. In open columns $\\Phi = 0$.\n\n## Tests\n\nValidation of `top_pressure`, the top-pressure potential, a stratified fluid at rest beneath a sloping top with `TopPressure` (also with z\u2605), free-surface faces beneath an immersed top, closed shallow faces between partial cells, and doctests. Bottom-only grids give exactly the same results as before.\n\nNot in this PR: the nonhydrostatic model with an immersed top (part 4).\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 15,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-10-07T12:48:09Z",
+    "deletions": 24,
+    "labels": [],
+    "mergedAt": "2026-12-16T09:17:06Z",
+    "number": 6175,
+    "title": "Top pressure beneath an immersed top (e.g. an ice shelf)"
+  },
+  {
+    "additions": 1297,
+    "author": {
+      "id": "MDQ6VXNlcjMzNTQ3Njk3",
+      "is_bot": false,
+      "login": "simone-silvestri",
+      "name": "Simone Silvestri"
+    },
+    "body": "This PR includes some nice implementations to improve order and accuracy of the split explicit barotropic solver:\r\n- adds second order and third order filters (which have second and third order moments equal to zero)\r\n- adds higher order barotropic stepping for the barotropic solver, required to achieve overall higher temporal order (RK3 and AB3) \r\n- adds a slow forcing interpolation which is required for RK4 and improves the accuracy for RK3\r\n- adds a strong stability preserving RK3 version coupled with the barotropic solver",
+    "changedFiles": 28,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-07-23T12:45:04Z",
+    "deletions": 488,
+    "labels": [],
+    "mergedAt": "2026-12-16T10:34:22Z",
+    "number": 5812,
+    "title": "Improving Oceananigans' split barotropic solver"
+  },
+  {
+    "additions": 24,
+    "author": {
+      "id": "MDQ6VXNlcjI5MzgwODIx",
+      "is_bot": false,
+      "login": "jtbuch",
+      "name": "Jatan Buch"
+    },
+    "body": "Addresses the computed-output case of #6164.\r\n\r\n## The problem\r\n\r\nOn a `Distributed` grid, an output writer with `with_halos = false` (the default) fails while it is being constructed if any output is computed, for example an `AbstractOperation`, or a `WindowedTimeAverage` of one:\r\n\r\n```\r\nERROR: LoadError: BoundsError: attempt to access 32\u00d765\u00d74 CuArray{Float64, 3, CUDACore.DeviceMemory} at index [33:35, 1:65, 1:4]\r\n  [4] _fill_east_send_buffer!   src/DistributedComputations/communication_buffers.jl:413\r\n  [5] fill_send_buffers!        src/DistributedComputations/communication_buffers.jl:302\r\n```\r\n\r\n## The cause\r\n\r\n`construct_output` builds a computed output as `Field(operand; indices)` with `indices` restricted to the interior, so the field's data is a view with no halo cells.\r\n\r\n- `Field(operand::OperationOrFunctionField; indices, ...)` already accounts for this: it passes the boundary conditions through `FieldBoundaryConditions(indices, boundary_conditions)`, which sets them to `nothing` in every windowed dimension.\r\n- The distributed inner constructor, `Field(loc, grid::DistributedGrid, data, global_bcs, indices, op, status)`, then calls `inject_halo_communication_boundary_conditions`, which puts communication boundary conditions back on the partitioned sides without looking at `indices`.\r\n\r\n`compute!` ends with `fill_halo_regions!`, which now tries to exchange halos the field does not store. The send buffer is filled with indices of an array that has halos (`33:35` above, for 32 interior points and a halo of 3) and reads past the view.\r\n\r\n## Tests\r\n\r\n`test/mpi/distributed_communication.jl` gains `windowed_computed_fields_are_correct`, run for the three partitions already tested there. On a field whose values identify their global position it checks that\r\n\r\n- a computed field windowed to the interior in all three dimensions can be built and equals the interior of the unwindowed computed field;\r\n- a computed field windowed in `z` only equals the unwindowed one including its `x` and `y` halos, so those are still communicated.\r\n\r\nI ran the body of that test standalone on 4 ranks, on CPU and on GPU (CUDA), with `Partition(4, 1)`, `Partition(1, 4)` and `Partition(2, 2)`:\r\n\r\n| | CPU | GPU |\r\n| --- | --- | --- |\r\n| `main` (f60aea918) | `BoundsError` for all three partitions | `BoundsError` for all three partitions |\r\n| this branch | passes for all three | passes for all three |\r\n\r\nI also ran three writer cases on 2 ranks, one rank per GPU, `Partition(x = 2)`, on a `RectilinearGrid` of 64\u00d764\u00d74 with a `HydrostaticFreeSurfaceModel` stepped 4 times, and compared the output with a run on one GPU:\r\n\r\n| Case | `main`, 2 ranks | This branch, 2 ranks | This branch, 1 rank against 2 ranks |\r\n| --- | --- | --- | --- |\r\n| `NetCDFWriter`, `u` with the default `include_grid_metrics = true` (case 1 of #6164) | finishes | finishes | `u` identical |\r\n| `NetCDFWriter`, `\u03b6 = \u2202x(v) - \u2202y(u)` and `u`, `include_grid_metrics = false` (case 2 of #6164) | `BoundsError` | finishes | `\u03b6` and `u` identical |\r\n| `ZarrWriter`: a tracer, `\u03b6`, `@at((Center, Center, Center), u)`, a 2D `Field(c * u; indices = (:, :, Nz))`, and an `AveragedTimeInterval` writer of that 2D field | `BoundsError` | finishes | every array identical |\r\n\r\n## Not covered\r\n\r\n- I did not run the full test suite locally, only the test body and the cases above.\r\n- `distributed_tripolar_grid.jl` has its own method of `inject_halo_communication_boundary_conditions` for fields on a distributed tripolar grid. I did not change or test it; windowed computed fields there may need the same treatment.\r\n- Grids other than `RectilinearGrid`, and `NCCLDistributed`, were not run.\r\n\r\nGenerated by Claude and edited by me.",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-01T20:40:49Z",
+    "deletions": 0,
+    "labels": [],
+    "mergedAt": "2026-12-16T18:14:29Z",
+    "number": 6631,
+    "title": "Do not communicate halos along the windowed dimensions of a distributed field"
+  }
+]

@@ -1,0 +1,77 @@
+[
+  {
+    "additions": 1436,
+    "author": {
+      "id": "MDQ6VXNlcjIyMTYwMjU3",
+      "is_bot": false,
+      "login": "AlexisRenchon",
+      "name": "Alexandre Alexis Renchon"
+    },
+    "body": "Part of #2002.\n\nAdds present-day land use, on by default in the default `LandModel` constructors (`land_use = nothing` turns it off).\n\n- **Irrigation** is held by the top boundary condition of the soil (`irrigation`) and is negative into the land like precipitation. It is not a driver: the land model sets it every step, after the canopy fluxes, in `p.soil.irrigation`. It reaches the soil surface like rain, except on lakes, and the canopy feels it only through the soil moisture. It has a new diagnostic, `irr`, and enters the water and energy budgets and `twsa`.\n- **Default: `DemandIrrigation`**, set from the model's state each step: `1.5 f_irr T (1 \u2212 \u03b2) / max(\u03b2, 0.01)`, i.e. 1.5 times the transpiration that the irrigated crops lack to be unstressed (T: transpiration, \u03b2: soil moisture stress factor), and none when the air is at or below freezing. The factor 1.5 makes up for soil evaporation over the whole cell; it and the 0.01 are TOML parameters. The irrigated fraction f_irr is from the CLM5 surface data for 2000 (new artifact `clm_irrigated_fraction`, CliMA/ClimaArtifacts#209). Unlike a climatology, it follows the simulated weather and climate.\n- **Alternative:** `prescribed_irrigation_huang2018`, the monthly climatology (2001\u20132010) of irrigation water consumption of Huang et al. (2018) (new artifact `huang2018_irrigation_water_use`, CliMA/ClimaArtifacts#207).\n- **Crop LAI:** with the optimal LAI model, the crop fraction of each cell (CLM5, 2000) has the MODIS climatological LAI (`Canopy.CroplandLAI`). An optimal LAI model passed as `biomass` needs `cropland = CroplandLAI(surface_space)`; the global long run does this.\n\n### Results\n\nERA5 RMSE of the global long run (prescribed LAI, W m\u207b\u00b2):\n\n| | lhf | shf |\n|---|---|---|\n| `main` (b5ca0b330, run on Derecho) | 11.516 | 10.883 |\n| Huang withdrawal (build 5231) | 11.407 | 10.810 |\n| Huang consumption (build 5234) | 11.263 | 10.742 |\n| **Demand, the default (build 5240)** | **11.203** | **10.677** |\n\n- The demand gives the same gain as the first, pre-review version did against its own base (\u22120.315 and \u22120.199). The withdrawal is 2.3 times the consumption, because it includes return flows that the model cannot send back to rivers, and most of the extra water evaporates.\n- In the 144 cells with at least 300 mm/yr of withdrawal, the annual LHF bias against ERA5 goes from \u221217.9 W m\u207b\u00b2 without irrigation to \u22123.0 with the demand (+14.6 with the withdrawal).\n- In 14-year ColumnEnsemble runs, the demand is water-neutral (the storage follows the run without land use, with no drift), and the gain in the scored year is the same as in the 2-year runs.\n\n### Checks\n\n- Conservation experiment: CI now also runs a cell of Punjab with irrigated crops (plots `*_irrigated.png`). With 94 mm/yr of irrigation, its errors are about the same as without land use: per step, 5.4e-14 for water (4.5e-14 without) and 2.4e-8 for energy; the monthly peaks (5.7e-5 for water, 4.4e-5 for energy) are the same with and without irrigation.\n- With `land_use = nothing`, the model computes the same as `main`; a test checks that zero irrigation gives the same step as no land use, to the bit.\n- Restarts are reproducible: the irrigation depends only on the state of the same step.\n\n### Limitations\n\n- The water does not come from rivers or groundwater, and the demand has no supply limit.\n- A cell has one soil column, so irrigation wets the soil of the whole cell.\n- The MODIS LAI of the whole cell stands for the crop LAI.\n\n### Notes\n\n- Needs CliMA/ClimaArtifacts#207 and #209 (open).\n- Irrigation is no longer a driver, so the land drivers listed by ClimaCoupler's tests are unchanged. ClimaCoupler builds the default land model, so coupled runs have irrigation.\n- The results above (builds 5231, 5234 and 5240, and the column runs) are from before the demand stopped below freezing, on commits from before the branch was moved onto `main` at d2735906c (#2010).\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n\nNote the difference in India, for example:\n\nmain:\n<img width=\"420\" height=\"451\" alt=\"image\" src=\"https://github.com/user-attachments/assets/efe53488-a9a6-4311-a016-ee987b168cb2\" />\n\nthis PR:\n<img width=\"420\" height=\"451\" alt=\"image\" src=\"https://github.com/user-attachments/assets/16d92ee4-ae1c-465d-bd59-23a9aa1f08bd\" />\n\n",
+    "changedFiles": 23,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-07T19:38:50Z",
+    "deletions": 189,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T00:16:15Z",
+    "number": 2004,
+    "title": "Add land use: irrigation and the MODIS LAI of cropland"
+  },
+  {
+    "additions": 371,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Why\n\nERA5-Land volumetric soil moisture (`swvl`) is produced under ECMWF HTESSEL's spatially uniform Class-2 retention curve (Balsamo et al., 2009). Assigning raw `swvl` directly to soil columns with SoilGrids hydraulic parameters leaves coarse-textured arid and mid-latitude soils overly wet, driving excessive evapotranspiration and surface cooling.\n\n## Effect on AMIP simulations\n\nIn coupled 192 km AMIP runs, initializing with the matching instead of raw `swvl` reduces NH mid-latitude (30\u201350\u00b0N) JJA land latent heat flux by ~21 W/m\u00b2 (4-season mean \u22129.5 W/m\u00b2), warms surface upward LW (+8.3 W/m\u00b2 JJA) and Central Asia/Tibet clear-sky OLR (+3.5 W/m\u00b2 JJA), and cuts global clear-sky OLR MSE by ~2.6 W\u00b2/m\u2074.\n\nThese runs used an earlier revision of this PR, in which the matching was an option set to full weight; the initial conditions it produced agree with those of the current code to roundoff.\n\n## Summary\n\n- `make_set_initial_state_from_era5land` now always sets the soil water content by matching matric potential: the potential of `swvl` on the HTESSEL van Genuchten curve (`Soil.matric_potential`) is mapped to a water content on the soil model's own retention curve (`Soil.inverse_matric_potential`), so `vanGenuchten` and `BrooksCorey` soils both work. The HTESSEL potential is bounded below by `-1e6 m`, and the result is capped at `swvl`, so that soils more porous than the HTESSEL soil do not start wetter than ERA5-Land.\n- With a `PlantHydraulicsModel`, the canopy water content now starts in equilibrium with the root-weighted soil pressure head, clamped to `[-400, 0] m` so that frozen or very dry layers do not empty the canopy. It previously started saturated.\n- There are no new options. Simulations initialized from ERA5-Land start from different soil and canopy water, which `NEWS.md` lists as a behavioral change.\n- Add `Balsamo2009` to `docs/src/refs.bib` and document the matching in the initial-condition docstrings.\n- Add `Float32`/`Float64` tests: bounds over the range of `swvl`, a matric-potential round trip for van Genuchten and Brooks-Corey soils, the porous-soil cap, the canopy limits in dry and saturated soil, and end-to-end runs on synthetic ERA5-Land files, including partially frozen soil.\n",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-12T01:21:37Z",
+    "deletions": 8,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T22:26:55Z",
+    "number": 2013,
+    "title": "Match ERA5-Land soil moisture by matric potential in initial conditions"
+  },
+  {
+    "additions": 421,
+    "author": {
+      "id": "MDQ6VXNlcjY1OTc5MjA1",
+      "is_bot": false,
+      "login": "kmdeck",
+      "name": ""
+    },
+    "body": "<!--- THESE LINES ARE COMMENTED -->\r\n## Purpose \r\nSince water cannot percolate below frozen layers, the water table should be measured from the top of the frozen layer, not from the bottom of the domain when determining if it is near the surface (resulting in runoff).\r\n\r\nThis PR adds that feature in. Note that it assumes that there is a single frost depth (if the column has more than one impermeable layers with saturated soil in between, we do not have subsurface runoff from below the topmost frozen layer.) But this is reasonable since subsurface runoff is when the water table intersects the surface, and not lateral flow. (those saturated layers could in theory be involved with flow between columns still)\r\nSpinup run here: https://buildkite.com/clima/climaland-long-runs/builds/5247\r\nClimaArtifacts IC PR here: https://github.com/CliMA/ClimaArtifacts/pull/210\r\nILAMB run: https://buildkite.com/clima/climaland-long-runs/builds/5248\r\n# To do\r\n[X] Make the 0.01 a free parameter\r\n## Content\r\n<!---  specific tasks that are currently complete \r\n- Solution implemented\r\n-->\r\n\r\n\r\n<!---\r\nReview checklist\r\n\r\nI have:\r\n- followed the codebase contribution guide: https://clima.github.io/ClimateMachine.jl/latest/Contributing/\r\n- followed the style guide: https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/\r\n- followed the documentation policy: https://github.com/CliMA/policies/wiki/Documentation-Policy\r\n- checked that this PR does not duplicate an open PR.\r\n\r\nIn the Content, I have included \r\n- relevant unit tests, and integration tests, \r\n- appropriate docstrings on all functions, structs, and modules, and included relevant documentation.\r\n\r\n-->\r\n\r\n----\r\n- [ ] I have read and checked the items on the review checklist.\r\n",
+    "changedFiles": 17,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-10T00:10:19Z",
+    "deletions": 151,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T23:33:59Z",
+    "number": 2009,
+    "title": "Add perched water table"
+  }
+]

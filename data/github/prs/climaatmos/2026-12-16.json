@@ -1,0 +1,133 @@
+[
+  {
+    "additions": 6,
+    "author": {
+      "id": "U_kgDOChCSqA",
+      "is_bot": false,
+      "login": "imreddyTeja",
+      "name": "Teja Reddy"
+    },
+    "body": "PR #5018 temporarily modified these paths\nwhile ci was running off my account. I have copied all the data from the paths I own back to the original.\n\n\n<!---\nReview checklist\n\nI have:\n- followed the codebase contribution guide: https://clima.github.io/ClimateMachine.jl/latest/Contributing/\n- followed the style guide: https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/\n- followed the documentation policy: https://github.com/CliMA/policies/wiki/Documentation-Policy\n- checked that this PR does not duplicate an open PR.\n\nIn the Content, I have included \n- relevant unit tests, and integration tests, \n- appropriate docstrings on all functions, structs, and modules, and included relevant documentation.\n\n-->\n\n----\n- [x] I have read and checked the items on the review checklist.\n",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-15T23:04:25Z",
+    "deletions": 6,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T01:26:48Z",
+    "number": 5056,
+    "title": "Revert temp reproducibilty bundle paths change"
+  },
+  {
+    "additions": 40137,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Summary\n\nMoves implicit vertical scalar transport, vertical diffusion, EDMFX updraft solves, and microphysics/sedimentation into post-ARK Lie-split column operators orchestrated via `ClimaTimeSteppers.LieTrotterGodunov` (`OperatorSplitFunction` + `StepFunction(post_ark_step!)` + `DirectStep`), leaving only the vertical acoustic\u2013gravity wave core inside each ARK/Rosenbrock implicit stage.\n\n**Dependencies (released & wired in `Project.toml` / `.buildkite/Manifest-v1.13.toml`)**:\n- `ClimaCore >= 1.2.1` (level-parallel `ColumnSolvers`, `Operators` FCT/difference stencils, `SVector`-batched `MatrixFields`, O(1) CUDA `is_subscope`, sub-warp masked `synchronize`)\n- `ClimaTimeSteppers >= 1.1` (`LieTrotterGodunov`, `OperatorSplitFunction`, `DirectStep`)\n- `CloudMicrophysics >= 0.51.2` (`ExponentialIntegrators`, `coupled_step_1m`, `coupled_step_2m`)\n\n### Architecture & Defaults\n\n- **Pure wave-core ARK / Rosenbrock stage** (`src/prognostic_equations/implicit/`, `post_step_physics.jl`): Solves only the vertical acoustic\u2013gravity wave core with exact `BlockArrowheadSolve` (`max_newton_iters_ode: 1`, `update_constrain_state_every: \"step\"` default so intermediate ARK stages do not clip un-rewound water overshoots or read stale draft caches), fusing impenetrable boundary velocities into precomputed-quantity column loops (`set_impenetrable_column_velocities!`). Supports IMEX-ARK tableaus (`ARS343`, `ARS222`, `SSP333`, etc.) and `RosenbrockAlgorithm` (`SSPKnoth`); explicit RK algorithms (`ERKAlgorithmName`) without `PrescribedFlow` are rejected.\n- **Post-ARK vertical scalar transport** (`vertical_transport_step.jl`): Reconstructs DSS-consistent step-integrated vertical mass fluxes (`ColumnSolvers.integrate_column_mass_flux!`) and advances grid-mean scalars (skipping `\u03c1tke` when `prognostic_tke: false`, and deferring all grid-mean scalars to the EDMF substeps in unified `PrognosticEDMFX` mode) via `ColumnSolvers.implicit_vertical_transport!` (backward-Euler donor-cell M-matrix + stretched-grid third-order upwind + Zalesak FCT).\n  - *Why post-ARK rather than inside the Newton residual*: residual-only upwind with `-I` scalar Jacobian diagonals goes negative for vertical CFL `C_z \u2265 2` and blows up for `C_z \u2265 3`; even exact per-stage implicit upwind hits the Gottlieb\u2013Ketcheson\u2013Shu positivity barrier (`C_z^* \u2264 2.41` for `ARS222`, `0` for `ARS343`/`SSP333`) and couples scalars into a dense `u\u2083` Schur complement. Post-ARK BE+FCT is unconditionally stable and positive for all `C_z > 0`, preserves `\u03c7 \u2261 1` and `q_vap, q_c \u2265 0` at `max_newton_iters_ode = 1`, and shares the exact mass flux `\u1da0F\u0303` with EDMFX two-stream transport.\n- **Level-parallel column turbulence & two-stream PROPHET EDMFX** (`column_physics/`, `column_physics_step.jl`, `cloud_fraction.jl`):\n  - Level-parallel `DataLayouts.foreach_column` kernels with `MatrixFields.single_field_solve!` + flux-form iterative refinement for all vertical diffusion paths (horizontal momentum with implicit Robin surface drag, vertical Smagorinsky `w`, enthalpy/temperature, blended cloud species, prognostic TKE, and `ColumnSolvers.implicit_vertical_diffusion!`).\n  - Unifies `PrognosticEDMFX` draft advection and grid-mean two-stream transport on consistent fluxes (`F\u00b9` and `F\u2070 = \u1da0F\u0303 - F\u00b9`), advancing drafts, prognostic TKE, flux-exact `SlabOceanTemperature`, optional strictly downward conservative water repair (`column_water_repair: \"downward\"` \u2192 `DownwardColumnWaterRepair()`, or `~` \u2192 `nothing`; unrepaired deficits logged in `uwdef` [kg m\u207b\u00b2]), and cloud fraction in level-parallel column kernels.\n  - Subcycles column physics under `PrognosticEDMFX` in `n_sub = max(1, ceil(dt / dt_physics_substep))` equal substeps (**`dt_physics_substep = 90 s`** default; `1` step for all other turbulence models; `edmfx_updraft_picard_rounds = 2`). Coupled microphysics and sedimentation run on a coarser stride set by **`dt_microphysics_substep = 180 s`** default (set `~` to match `dt_physics_substep`). Mid-step refreshes reuse start-of-step DSSed horizontal-gradient invariants (`p.scratch.\u1d9chgrad_inv_{q,\u03b8,\u03b8q}`), keeping `step_column_physics!` column-local with no mid-step horizontal gradients or MPI halo exchanges.\n- **Coupled 0M/1M/2M microphysics & sedimentation** (`microphysics/coupled_microphysics_sweep.jl`, `coupled_sweep/`, `conditional_nodes.jl`): Unbounded-Courant top-down sweeps using `coupled_step_1m` / `coupled_step_2m`, 3-node conditional-moment quadrature, level-parallel active-column prescan with `IJHMask` compaction for both grid-mean and EDMFX 1M sweeps, exponential removal for 0M, and `\u2264 30 s` substeps for 2M.\n- **Default global AMIP / sphere configs**: `amip_target.yml` and `longrun_aquaplanet_allsky_progedmf_{0M,1M}.yml` inherit **`ARS343`** from `numerics_sphere_*.yml`, with `dt = 360 s` on `he16ze79` (`4 \u00d7 90 s` EDMF, `2 \u00d7 180 s` microphysics), `dt = 180 s` on `he30ze79` / `he30ze43` (`2 \u00d7 90 s` EDMF, `1 \u00d7 180 s` microphysics), **`dt_rad = 1 h`**, and **`dt_nogw = 1 h`**.\n- **Diagnostics & cleanup**: Adds opt-in realized per-operator tendencies (`tn_<field>_<process>`) and removes superseded stage-implicit column physics/Jacobian code, unused types, and the removed microphysics YAML keys (`implicit_microphysics`, `microphysics_n_substeps`, `microphysics_n_substeps_quadrature`; see `NEWS.md`).\n\n### Physics & Discretization Changes Relative to `main`\n\nEven at very small time steps (`dt = 0.5 s`, where splitting error is negligible), cloudy single-column cases (DYCOMS, BOMEX, RICO) differ from `main` because of deliberate fixes to the EDMF, turbulence, and microphysics discretizations:\n\n- **Direct `\u03b7 = mse + K` energy transport in EDMFX**: The two-stream EDMF solver transports moist static energy plus kinetic energy directly rather than `main`'s `h_t` flux, removing a spurious `+F\u00b9 \u0394(p/\u03c1 + \u03a6)` vertical flux present on `main` (the dominant driver of small-`dt` DYCOMS LWP and RICO shifts).\n- **Patankar convergence detrainment & upper-cap propagation**: The `\u03c1a\u00b9` continuity solve retains full implicit upwind fluxes on interior rows and puts convergence detrainment on the diagonal in Patankar form (`\u03b4_conv \u2265 0`, omitted in pass 1 so the predictor bounds pass 2 from above), with a conditional third diagonal-scaling pass whenever the upper area cap binds. Implied detrainment seen by draft scalars and the grid mean is unconditionally non-negative for all Courant numbers and all `c_\u03b4\u2207 \u2265 0`.\n- **Implicit quadratic `u\u2083\u00b9` solve, harmonic updraft diffusivity, and donor-scaled cloud blending**: Updraft vertical velocity is solved via a bottom-up implicit quadratic scan (capped at `50 m s\u207b\u00b9`), updraft face diffusion uses harmonic mean diffusivity, and blended cloud-species diffusion scales by donor concentration while excluding precipitation from the blend coefficients.\n- **Implicit `l_mix(e^{n+1})` TKE dissipation**: Prognostic TKE solves the nonlinear dissipation term `\u03b5(e^{n+1}) = c_d \u03c1 e^{3/2} / l_mix(e^{n+1})` implicitly using a two-sided local pre-bracket and damped Newton (`6 \u00d7 8` cap), removing the step-to-step TKE oscillation observed at large `dt` when `l_mix` and `K` are frozen. Fixed-TKE runs (`prognostic_tke: false`) leave `\u03c1tke` untouched across both vertical transport and column physics.\n- **Zalesak FCT vertical advection & consistent unified `\u03c1` trajectory**: Replaces Van Leer limiting with stretched-grid third-order upwind + Zalesak FCT. In unified `PrognosticEDMFX` mode, all grid-mean scalars (including `\u03c1tke` and non-draft tracers) advance across the EDMF substeps alongside `\u03c1` so uniform fields remain exact fixed points.\n- **Implicit Robin surface drag in coupled and standalone runs**: Applies the linearized drag Robin boundary condition to horizontal momentum diffusion in both standalone and coupled simulations, writing the realized stress `f_old - \u03b3 \u03b4u\u2081` back to `sfc_conditions.\u03c1_flux_u\u2095` (substep-averaged under `PrognosticEDMFX`) so `\u03b3` stays consistent across substeps, `tauu`/`tauv` match the exact atmospheric momentum sink, and coupled drivers can read back the realized step-mean stress (`docs/src/diffusion.md`).\n- **Coupled microphysics energy constraint & uncapped latent heating**: The EDMF environment microphysics sweep uses `FixedDensityEnergy` (consistent with the grid mean), and `microphysics_max_latent_heating_rate` defaults to `inf` in `toml/default_parameters.toml` so subsaturated cloud evaporation is not artificially throttled relative to `main`.\n- **Strictly downward conservative water repair**: Replaces global column-mean borrowing with an optional 2-step strictly downward pass (`column_water_repair: \"downward\"` default, or `~` to disable): Step 1 borrows `\u03c1q_tot < 0` downward from lower-cell donors (vapor first, condensate only if vapor is exhausted) so tropospheric undershoots cannot dry the stratosphere (`k = 1` and no-donor-below deficits remain unrepaired and are recorded in `uwdef`), and Step 2 removes any remaining negative condensates or excess `\u03a3 \u03c1q_c > max(0, \u03c1q_tot)` by local phase change at fixed `(\u03c1, \u03c1q_tot, \u03c1e_tot)`.\n\n---\n\n## Performance, Stability & Sensitivity (NVIDIA A100-40GB, Julia 1.13 + CUDA 6.6)\n\nAll benchmarks use `Float32` `amip_target.yml` (`NonEquilibriumMicrophysics1M` + `PrognosticEDMFX` + `QuadratureCloud` + `AllSkyRadiationWithClearSkyDiagnostics` + 15 prescribed aerosols + Beres `NonOrographicGravityWave`, `max_newton_iters_ode = 1`, disk diagnostics disabled). Throughput and 90-day runs were measured prior to the final review-hardening refinements (downward water repair, implicit `l_mix(e^{n+1})` TKE Newton, Patankar convergence detrainment, and `microphysics_max_latent_heating_rate = inf`), which preserve the same kernel structure and zero-allocation budget.\n\n### Compile Time / TTFX\n\n| Configuration | `main` (`v0.43.3`) | `ts/lie-split` | Speedup |\n| :--- | ---: | ---: | ---: |\n| Standalone `he16ze79` `amip_target.yml` cold (`setup + step 1`, no precompile pkg) | `80.9 min` (`565 + 4289 s`) | **`23.7\u201324.2 min`** (`414\u2013443 + 1010\u20131011 s`) | **`3.3\u20133.4\u00d7`** |\n\n### Timestepper & CFL Stability Ceilings\n\n- On `he16ze79`, `ARS343` doubles the acoustic/horizontal stability limit over `ARS222` (`480 s` vs. `240 s`; `540 s` and `270 s` blow up respectively; both `ARS343` and `dt = 240 s` blow up on `main`). `SSPKnoth` is stable to `420 s`, but skips horizontal tracer limiting (`lim!`) and shifts `LWP` `+15\u201325%` higher with monotonic `dt` drift.\n- On `he30ze79`, `ARS343` is stable up to `240 s` (`270 s` blows up at `3.75 h`).\n- Default sphere configs use **`ARS343` at 75% of the CFL limit** (`dt = 360 s` on `he16ze79`, `dt = 180 s` on `he30ze79` / `he30ze43`), retaining 25% operational margin and horizontal tracer limiting.\n\n### Throughput & Conservation (`he16ze79` & `he30ze79`)\n\n**`he16ze79` (`ARS343`, `dt = 360 s`, `dt_physics_substep = 90 s`, `dt_rad = dt_nogw = 1 h`)** \u2014 Day-1 (6\u201324 h), Days 2\u20135 (24\u2013120 h), and spun-up Day-15 (20 steps = 2 h incl. 2 radiation + 2 NOGW calls; `step_edmf_and_env_turbulence! = 14.81 ms/substep`, `refresh_pre_microphysics_thermo! = 1.77 ms`, `refresh_closures_between_substeps! = 2.85 ms`, `RRTMGP = 534 ms/call`, `Beres NOGW = 18.8 ms/call`):\n\n| Configuration | Micro calls / step | Day-1 `ms/stp` (`SYPD`) | Days 2\u20135 `ms/stp` (`SYPD`) | Day-15 `ms/stp` (`SYPD`) | `min(qt)` | `\u0394Mdry/M0` (Day 5 / Day 15) |\n| :--- | ---: | :--- | :--- | :--- | ---: | :--- |\n| `main` (`ARS222`, `dt = 120 s`, `dt_nogw = 400 s`) | `1` | `187.6` (`1.75`) | `199.8` (`1.64`) | \u2014 | `-9.5e-4` | `+2.2e-6` / \u2014 |\n| **`ts/lie-split` `dt_micro = 180 s` (default)** | **`2`** | **`198.7` (`4.96`)** | **`269.9` (`3.65`, `2.23\u00d7`)** | **`324.0` (`3.04`)** | **`0.0`** | **`+2.1e-7` / `0.0`** |\n| `ts/lie-split` `dt_micro = ~` (`90 s`) | `4` | `234.4` (`4.21`) | `366.7` (`2.69`, `1.64\u00d7`) | `473.6` (`2.08`) | `0.0` | `+2.1e-7` / `+1.1e-7` |\n| `ts/lie-split` `dt_micro = 360 s` (`Inf`) | `1` | `182.6` (`5.40`) | `224.2` (`4.40`, `2.68\u00d7`) | `251.8` (`3.91`) | `0.0` | `+2.1e-7` / `0.0` |\n\n**`he30ze79` (`ARS343`, `dt = 180 s`, `dt_physics_substep = 90 s`, `dt_rad = dt_nogw = 1 h`, Day-1 6\u201324 h; `RRTMGP = 1959 ms/call`, `Beres NOGW = 79.9 ms/call`)**:\n\n| `dt_microphysics_substep` (`n_sub`, `n_micro`) | `ms/step` | `SYPD` (Day 1) | `LWP` [g m\u207b\u00b2] | `OLR` / `SWup` [W m\u207b\u00b2] | `\u0394Mdry/M0` |\n| :--- | ---: | ---: | ---: | :--- | ---: |\n| **`180 s` (default: `2`, `1`)** | **`416.9`** | **`1.18`** | **`5.0`** | **`297.4` / `128.9`** | **`+2.1e-7`** |\n| `~` (`90 s`: `2`, `2`) | `460.5` | `1.07` | `4.9` | `297.5` / `128.8` | `+3.2e-7` |\n\n### Substep & Callback Physics Sensitivity (`he16ze79`, Days 2\u20135)\n\n**Microphysics substep cadence (`ARS343`, `dt = 360 s`, `dt_physics_substep = 90 s`, `dt_rad = dt_nogw = 1 h`) vs. `origin/main`**:\n`U_strat` is RMS horizontal wind and `NOGW_rms` is RMS gravity-wave drag above `20 km`.\n\n| Run (`dt_sub` / `dt_micro`) | `PW` [kg m\u207b\u00b2] | `LWP` / `IWP` [g m\u207b\u00b2] | `Pr` [mm d\u207b\u00b9] | `OLR` / `SWup` [W m\u207b\u00b2] | `LW_CRE` / `SW_CRE` [W m\u207b\u00b2] | `U_strat` [m s\u207b\u00b9] | `NOGW_rms` [m s\u207b\u00b9 d\u207b\u00b9] |\n| :--- | ---: | :--- | ---: | :--- | :--- | ---: | ---: |\n| `main` (`ARS222`, `120 s`) | `4.91` | `30.6` / `5.0` | `0.68` | `261.4` / `141.1` | `+23.8` / `-21.0` | `15.1` | `4.07` |\n| `90 s` / `90 s` (`4\u00d7` / `4\u00d7`) | `5.32` | `22.2` / `5.6` | `0.67` | `260.1` / `137.8` | `+21.8` / `-18.3` | `15.0` | `4.42` |\n| **`90 s` / `180 s` (`4\u00d7` / `2\u00d7`, default)** | **`5.32`** | **`21.7` / `5.9`** | **`0.66`** | **`259.9` / `137.9`** | **`+22.0` / `-18.5`** | **`15.0`** | **`4.54`** |\n| `90 s` / `360 s` (`4\u00d7` / `1\u00d7`) | `5.33` | `20.5` / `6.4` | `0.66` | `259.5` / `137.9` | `+22.3` / `-18.5` | `15.0` | `4.61` |\n\n**Column-physics substep sensitivity (`dt_physics_substep` = `60 s` ref vs. `90 s` vs. `120 s` at `dt = 360 s`, Days 2\u20135 relative shifts)**:\n\n| Setting | `LWP` (`CLWP`) shift | `IWP` (`CIWP`) shift | `Pr` shift | `HFSS` shift | `OLR` / `SWup` shift |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| `90 s` EDMF + `90 s` micro (vs. `60 s` ref) | `-4.7%` (`-6.7%`) | `+5.6%` (`+8.3%`) | `-2.4%` to `-2.9%` | `-1.3 W m\u207b\u00b2` | `0.0` to `-0.7` / `-0.2` to `-0.5 W m\u207b\u00b2` |\n| `120 s` EDMF + `120 s` micro (vs. `60 s` ref) | `-8.6%` (`-13.0%`) | `+11.1%` (`+17.0%`) | `-4.4%` to `-5.9%` | `-2.4 W m\u207b\u00b2` | `0.0` to `-1.3` / `-0.4` to `-0.8 W m\u207b\u00b2` |\n| **`90 s` EDMF + `180 s` micro (default, vs. `90 s` / `90 s`)** | **`-2.3%`** | **`+5.4%`** | **`-1.5%`** | **`0.0` (unchanged)** | **`-0.2` / `+0.1 W m\u207b\u00b2`** |\n\n- Keeping EDMF and surface fluxes at `dt_physics_substep = 90 s` while setting **`dt_microphysics_substep = 180 s`** delivers larger speedup (`+36%` Days 2\u20135, `+46%` Day-15) than coarsening all column physics to `120 s`, with roughly half the `LWP` shift and zero surface-flux or EDMF substep coarsening.\n- **Callback intervals**: Raising `dt_nogw` from `400 s` to **`1 h`** evenly divides every standard `dt` (`60\u2013450 s`, including `400 s` on `he6`) and introduces zero tropospheric or stratospheric (`>20 km`) drift. Raising `dt_rad` to `2 h` shifts `SWup +1.2 W m\u207b\u00b2`, `SW_CRE -1.0 W m\u207b\u00b2`, and `LWP +5.4%`, so **`dt_rad = 1 h`** is retained.\n\n### 90-Day (3-Month) Stability & Climate Verification (`he16ze79`, Final Defaults)\n\n`ARS343`, `dt = 360 s`, `dt_physics_substep = 90 s` (`4 \u00d7 90 s`), `dt_microphysics_substep = 180 s` (`2 \u00d7 180 s`), `dt_rad = 1 h`, `dt_nogw = 1 h` (`21,600` steps; completed with `ok = true`, `0` NaN/Inf, steady Days 5\u201390 throughput **`324.7 ms/step` = `3.04 SYPD`** at full global cloud cover):\n\n| Window | `SYPD` | `max\\|w\\|` [m s\u207b\u00b9] | `T[min, max]` [K] | `\u0394Mdry/M0` | `Tmean` [K] | `PW` [kg m\u207b\u00b2] | `LWP` / `IWP` [g m\u207b\u00b2] | `Pr` / `Evap` [mm d\u207b\u00b9] | `OLR` / `SWup` [W m\u207b\u00b2] | `LW_CRE` / `SW_CRE` |\n| :--- | ---: | ---: | :--- | ---: | ---: | ---: | :--- | :--- | :--- | :--- |\n| Days 0\u20135 | `3.73` | `0.30` | `[201.4, 295.0]` | `+2.1e-7` | `248.20` | `9.22` | `38.4` / `11.8` | `0.59` / `2.44` | `266.9` / `136.3` | `+18.9` / `-15.8` |\n| Days 10\u201315 | `3.03` | `0.47` | `[195.2, 299.6]` | `+3.3e-6` | `249.09` | `16.52` | `45.8` / `14.1` | `2.28` / `2.77` | `235.6` / `138.6` | `+24.0` / `-25.5` |\n| Days 25\u201330 | `3.03` | `0.48` | `[196.2, 300.9]` | `+1.3e-5` | `248.19` | `18.48` | `48.1` / `13.3` | `2.18` / `2.24` | `230.9` / `139.1` | `+23.3` / `-27.7` |\n| Days 55\u201360 | `3.02` | `0.42` | `[188.5, 300.5]` | `+3.8e-5` | `247.13` | `18.42` | `51.2` / `15.2` | `2.56` / `2.59` | `226.7` / `138.6` | `+26.6` / `-28.4` |\n| Days 85\u201390 | `3.01` | `0.49` | `[184.7, 301.0]` | `+5.9e-5` | `246.88` | `18.49` | `51.8` / `13.5` | `2.59` / `2.59` | `228.6` / `135.2` | `+25.0` / `-27.0` |\n| **Days 31\u201390 mean** | **`3.02`** | **`0.61`** *(max)* | **`[182.3, 319.0]`** | **`+5.9e-5`** *(final)* | **`247.20`** | **`18.43`** | **`49.9` / `14.5`** | **`2.45` / `2.46`** | **`227.9` / `137.5`** | **`+25.4` / `-27.6`** |\n\n---\n\n## Verification\n\n- **CPU unit & zero-allocation suites (Julia 1.10 & 1.13)**: `0` failures, `0` errors, and **`0 B`** on all allocation sentinels across `test/aqua.jl` (`13` on 1.13 & 1.10), `column_physics_step_tests.jl` (`1,612`, incl. strictly downward water repair, unified EDMF `\u03c1` consistency, implicit `l_mix(e^{n+1})` TKE Newton, Patankar convergence detrainment + pass-3 cap, `prognostic_tke: false`, and coupled Robin drag), `coupled_microphysics_sweep_tests.jl` (`4,575`, with `microphysics_max_latent_heating_rate = inf`), `split_simulation_e2e_tests.jl` (`87`), `unit_numerics_suite.jl` (`501`), `parameter_tests.jl` (`219`), `config.jl` (`295`), `config/model_from_config.jl`, `vertical_transport_step_tests.jl` (`386`), `vertical_transport_scalars_tests.jl` (`124`), `eddy_diffusion_closures_tests.jl` (`148`), and docstring registration checks.\n- **Docs & formatting**: `docs/make.jl` exits `0` (`Doctests: 1/1`, `0` Documenter errors); formatted with pinned `.dev/format` (`JuliaFormatter = 2.10.1`) and `.dev/check_markdown_link_ambiguity.py` (`0` issues).\n- **A100 GPU (`CUDA.allowscalar(false)`)**: Full `58/58` CUDA verification suite covering 0M/1M/2M downward/disabled water repair, unified EDMF, implicit `l_mix(e^{n+1})` TKE Newton (`Float32` & `Float64`, `SmoothMinimumBlending` & `HardMinimumBlending`), blended cloud diffusion, coupled Robin drag (`Float32` & `Float64`), `prognostic_tke: false`, and Patankar convergence detrainment (`c_\u03b4\u2207 = 0.3`, `2.0`, and pass-3 cap propagation) passes with `0` NaN/Inf, alongside the `he16ze79` / `he30ze79` AMIP throughput and 90-day stability runs.\n",
+    "changedFiles": 236,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-16T20:18:31Z",
+    "deletions": 23521,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T08:12:52Z",
+    "number": 4993,
+    "title": "Replace implicit column tendencies with post-ARK Lie-split column physics"
+  },
+  {
+    "additions": 1,
+    "author": {
+      "id": "MDQ6VXNlcjYwMDQ5ODM3",
+      "is_bot": false,
+      "login": "nefrathenrici",
+      "name": "Nat Efrat-Henrici"
+    },
+    "body": "This PR removes 6 redundant Buildkite restart jobs, cutting the `Restarting` group from 14 jobs (8 GPUs) down to 8 jobs (3 GPUs). Across healthy builds this saves ~70 GPU-min and cuts GPU queue contention without losing coverage of any grid, microphysics, or GPU/MPI restart path.\n\n### Changes\n- Drop `Restart: Using AtmosSimulation, GPU`, since `get_simulation` already calls `AtmosSimulation` and both `test/restart.jl` and `test/restart_AtmosSimulation.jl` run the same `amip_target` setup\n- Drop `Restart: Using manytests, column, GPU` and `Restart: Using manytests, multicolumn, GPU`, since both are already `soft_fail`, skip the CPU-only 1M DYCOMS test, and add no GPU coverage over `sphere`\n- Drop `Restart: Using manytests, box, GPU`, since `box` CPU and `sphere` GPU already cover the grid and GPU HDF5 paths\n- Drop `Restart: Basic correctness` (CPU and GPU), since `Restart 2-process MPI` (CPU and GPU) runs the exact same `test/restart.jl` (`amip_target`) and `manytests` already covers single-process `SingletonCommsContext` on CPU and GPU\n- Raise `timeout_in_minutes` on `Restart 2-process MPI, GPU` from 30 to 50 so it completes instead of soft-failing on timeout",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-15T23:51:01Z",
+    "deletions": 57,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T19:32:55Z",
+    "number": 5057,
+    "title": "Drop redundant Buildkite restart jobs"
+  },
+  {
+    "additions": 36,
+    "author": {
+      "id": "MDQ6VXNlcjExOTY2OTY=",
+      "is_bot": false,
+      "login": "trontrytel",
+      "name": "Anna Jaruga"
+    },
+    "body": "Atmos model only supports joint vapor relaxation solver. ",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-16T19:48:45Z",
+    "deletions": 52,
+    "labels": [
+      {
+        "color": "70E5FE",
+        "description": "",
+        "id": "LA_kwDOFoZ0Vs7tELZP",
+        "name": "Microphysics"
+      },
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T21:59:57Z",
+    "number": 5059,
+    "title": "Delete per-proces vapor relaxation option"
+  },
+  {
+    "additions": 463,
+    "author": {
+      "id": "MDQ6VXNlcjE0MjkwNDQ1",
+      "is_bot": false,
+      "login": "sajjadazimi",
+      "name": "Sajjad Azimi"
+    },
+    "body": "## Purpose\n\nAfter #4993 the ARK stages carry only the vertical wave core, solved exactly with one Newton iteration (`ManualSparseJacobian` + `BlockArrowheadSolve`). The post-ARK transport depends on that, since it removes the stage transport assuming one iteration from the stage-entry state. Solver options that change it either break the split or are never used, so this PR fixes the solver and removes them.\n\n## Changes\n\n- **Fixed Newton method:** `wave_core_newtons_method()` does 1 iteration with the Jacobian rebuilt every iteration (`NewNewtonIteration`), i.e. once per stage. `args_integrator` rejects any other IMEX Newton method.\n- **Removed solver options:** Newton iteration count and tolerances, Jacobian update frequency, Krylov/JFNK, `debug_jacobian`.\n- **Removed autodiff Jacobians:** `AutoDenseJacobian` and `AutoSparseJacobian`, their configs and CI jobs, and `jacobian_summary.jl`. Dependencies: `SparseMatrixColorings` dropped; `ForwardDiff` is now test-only; `Krylov` dropped from `.buildkite`.\n- **Fixed cadences:** the cache updates every stage and `constrain_state!` runs once per step (every stage under prescribed flow). Removed `update_cache_every`, `update_constrain_state_every` and `WithDSSOnlyUpdateHandler`.\n- **Removed `approximate_linear_solve_iters` and `implicit_diffusion`,** along with the `FIXED_VALUE_KEYS` check. Configs that still set them (e.g. ClimaCoupler) load with the unused-key warning.\n- **Removed `grid_mean_upwinding: none`:** with one iteration and `-I` on the scalar diagonal, the stage transport is forward-Euler central advection, which amplifies at any \u0394t. `edmfx_upwinding: none` stays because it is solved with backward Euler.\n- **Numerics suite:** removed the 10-Newton-iteration comparison, which is no longer a valid configuration.\n- **Docs and NEWS** updated.\n\n## Behaviour\n\nThe fixed solver matches the old defaults and no config overrode the removed options, so default runs should be unchanged.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 70,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-16T19:49:53Z",
+    "deletions": 3055,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T23:02:56Z",
+    "number": 5060,
+    "title": "Remove solver options made stale by the Lie split"
+  }
+]

@@ -1,0 +1,70 @@
+[
+  {
+    "additions": 105,
+    "author": {
+      "id": "MDQ6VXNlcjExOTY2OTY=",
+      "is_bot": false,
+      "login": "trontrytel",
+      "name": "Anna Jaruga"
+    },
+    "body": "Part of the cleanup https://github.com/CliMA/CloudMicrophysics.jl/issues/864\n\n- Add and export `BulkMicrophysicsTendencies.coupled_step(::MicrophysicsScheme, constraint, ...)` dispatching on `Microphysics1Moment` and `Microphysics2Moment`, matching the scheme-dispatch convention of `bulk_microphysics_tendencies`.\n- Keep `coupled_step_1m` and `coupled_step_2m` exported as `@inline` forwarding aliases so downstream callers (`ClimaAtmos`) continue working without changes.\n- Update `docs/src/API.md` and `docs/src/BulkTendencies.md`, and add inference, broadcast, zero-allocation, and `JET.@test_opt` benchmark coverage for `coupled_step`.",
+    "changedFiles": 10,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-15T20:12:04Z",
+    "deletions": 37,
+    "labels": [
+      {
+        "color": "A5E123",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACboRpdg",
+        "name": "Approved :four_leaf_clover:"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T03:31:13Z",
+    "number": 868,
+    "title": "Add scheme-dispatched coupled_step for 1M and 2M cell solvers"
+  },
+  {
+    "additions": 311,
+    "author": {
+      "id": "MDQ6VXNlcjExOTY2OTY=",
+      "is_bot": false,
+      "login": "trontrytel",
+      "name": "Anna Jaruga"
+    },
+    "body": "Part of #864. There may be some more cleanup and renaming afterwards. But this can be done without changes in Atmos.\n\n### Summary\n- Replace cross-module private helper calls from `src/solvers/` into `MicrophysicsNonEq` and `Microphysics1M` with documented, exported public APIs:\n  - `MicrophysicsNonEq.relaxation_q_vap_to_q_lcl` -> `(; S, \u03c4, condensation_blocked)`\n  - `MicrophysicsNonEq.relaxation_q_vap_to_q_icl` -> `(; S, \u03c4, \u03c4_reverse, deposition_blocked)`\n  - `MicrophysicsNonEq.ice_deposition_limits` -> `(; T_dep_max, T_vap_nuc)` and `MicrophysicsNonEq.ice_deposition_blocked`\n  - 4-argument `conv_q_vap_to_q_lcl` (`CondEvap2M` / `\u03c4::Real`) and `conv_q_vap_to_q_icl` (`SubDep2M` / `\u03c4::Real`) overloads\n  - `Microphysics1M.exchange_q_sno_to_q_vap` -> `(; S, deposition_blocked)` and `Microphysics1M.snow_deposition_blocked`\n- Update `src/solvers/scheme_1m.jl`, `src/solvers/scheme_2m.jl`, `docs/src/API.md`, and unit/inference tests.",
+    "changedFiles": 7,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-16T02:50:48Z",
+    "deletions": 107,
+    "labels": [
+      {
+        "color": "dfaaf4",
+        "description": "Large-scale code improvement",
+        "id": "LA_kwDOFzm_uM8AAAABDFgzqw",
+        "name": "Refactor :star2:"
+      },
+      {
+        "color": "FCAE1E",
+        "description": "Please review my pull request",
+        "id": "LA_kwDOFzm_uM8AAAABhPpAWw",
+        "name": "Needs review"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T22:12:27Z",
+    "number": 869,
+    "title": "Vapor helpers"
+  }
+]

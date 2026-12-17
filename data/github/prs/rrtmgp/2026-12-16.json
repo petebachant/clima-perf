@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 1194,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Why\n\nHost atmosphere\u2013surface models that couple two-band (VIS/PAR, $\\lambda \\le 700\\text{ nm}$ and NIR, $\\lambda > 700\\text{ nm}$) surface albedos need spectrally split surface downwelling shortwave fluxes for energy conservation. Enabling full 3D `spectral_fluxes = true` allocates 3D `(nlev, ncol, nbnd)` arrays across all levels and disables GPU g-point grouping in both shortwave and longwave.\n\n## Effect on AMIP simulations\n\n- **Default (`surface_sw_two_band = false`):** Bitwise identical (`0 ULP`) and zero kernel register/workspace change (`Nothing` specialization folds out at compile time).\n- **Coupled two-band AMIP runs (`surface_sw_two_band = true`):** Supplies the surface VIS/NIR fluxes needed to reduce the land\u2013atmosphere surface SW closure mismatch from ~4.0\u20134.6 W/m\u00b2 to <= 0.14 W/m\u00b2 (>96% cut) while preserving GPU g-point grouping with zero extra workspace and negligible runtime overhead (vs ~8% slowdown with 3D `spectral_fluxes = true`).\n\n## Summary\n\n- Add opt-in 1D `(ncol,)` `SurfaceSWTwoBand` container (`surface_sw_two_band = false`, `sw_split_band = 10`, `sw_split_vis_weight = 0.5258`, the `T = 5778 K` solar Planck fraction over `[14285.71, 16000] cm\u207b\u00b9` in band 10) with night zeroing and row-1 `deep_atmosphere_inverse_scaling`.\n- Export `surface_sw_flux_dn_vis` and `surface_sw_flux_dn_nir` threaded through CPU and grouped CUDA solves (`SWGptGroups` untouched, no extra warp shuffles).\n- Update `docs/src/api.md`, `docs/src/getters.md`, `docs/src/howto/spectral_fluxes.md`, `docs/src/howto/host_model.md`, `docs/src/concordance.md`, and `NEWS.md` (`#652`).\n- Add `test/surface_sw_two_band.jl` covering `Float32`/`Float64`, custom splits, `0-ULP` default-off invariance, `JET.@test_opt`, `0 B` CPU alloc sentinels, and grouped CUDA tests.\n",
+    "changedFiles": 20,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-12T00:52:42Z",
+    "deletions": 14,
+    "labels": [
+      {
+        "color": "012AD7",
+        "description": "Launch Buildkite run",
+        "id": "LA_kwDODGrFgs8AAAABcLc0wQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-16T04:40:36Z",
+    "number": 652,
+    "title": "Add opt-in 1D surface VIS/NIR shortwave flux split preserving GPU g-point grouping"
+  }
+]
