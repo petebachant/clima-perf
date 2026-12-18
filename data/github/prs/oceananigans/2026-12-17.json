@@ -1,0 +1,45 @@
+[
+  {
+    "additions": 167,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "This PR adds the ability to write output asynchronously while computation continues on the GPU. The goal is to hide the cost of writing from CPU to disk; if this works as intended, I/O cost should reduce to 1) the cost of computing diagnostics on the GPU and 2) the cost of the GPU-CPU transfer.\n\n## Description\n\n`AbstractOutputWriter{A}` is now parameterized by a singleton tag (`Synchronous` or `Asynchronous`). Async writers run the disk-write phase on a background task via `Threads.@spawn` while the GPU continues computing; the GPU\u2192CPU copy still happens synchronously on the main thread so output content is identical to the sync case. A single in-flight task per writer is enforced via `wait_for_async_writes!`, which is called automatically at the end of `run!`.\n\nEach writer that supports async opts in by specializing `prepare_async_write` (fetch + GPU\u2192CPU) and `commit_async_write!` (disk write). Sync `write_output!` runs both inline; async `write_output!` runs prepare inline and spawns commit.\n\n## Coverage\n\nEnabled via `asynchronous=true` keyword on:\n\n- `JLD2Writer`\n- `NetCDFWriter`\n- `ZarrWriter` \u2014 supported only on non-distributed (serial) runs. Under MPI, `asynchronous=true` is downgraded to `Synchronous` with a warning so the MPI-collective write path stays on the main thread.\n- `Checkpointer` \u2014 supported only on `GPU` models. Prepare materializes the prognostic state to CPU via `Adapt.adapt(Array, \u2026)`. On CPU the snapshot copy would be pure overhead with no GPU\u2192CPU work to hide, so `asynchronous=true` warns and falls back to `Synchronous`.\n\nDefault remains `false` for all four.\n\n## Tests\n\n- **Byte-identity sync vs async** for each writer over a short simulation.\n- **Concurrency / non-blocking commit**: a test-only `commit_delay` field on each writer makes `commit_async_write!` sleep on a known duration. The overlap test (JLD2 path; the spawn framework is shared) asserts that with `commit_delay = 0.5s`, `write_output!` returns in ~ms while the spawned task is still running, and `wait_for_async_writes!` blocks for ~`commit_delay`.\n- **Exception propagation**: a test-only `commit_throws` field makes `commit_async_write!` raise a user-supplied exception on the worker task. The test asserts the exception surfaces on the main thread at the next sync point \u2014 either an explicit `wait_for_async_writes!` or the implicit wait at the start of the next `write_output!` \u2014 and that `writer.task` is cleared so the writer remains usable.\n- **CPU fallback** for `ZarrWriter`+MPI and `Checkpointer`+CPU: warns and downgrades to `Synchronous`.",
+    "changedFiles": 17,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-05-11T18:51:58Z",
+    "deletions": 48,
+    "labels": [
+      {
+        "color": "c0c0c0",
+        "description": "",
+        "id": "MDU6TGFiZWwxODc2OTAxMDY1",
+        "name": "output \ud83d\udcbe"
+      }
+    ],
+    "mergedAt": "2026-12-17T13:27:38Z",
+    "number": 5573,
+    "title": "Add asynchronous I/O for JLD2Writer, NetCDFWriter, ZarrWriter, and Checkpointer"
+  },
+  {
+    "additions": 15,
+    "author": {
+      "id": "MDQ6VXNlcjkwNDM0Nzk0",
+      "is_bot": false,
+      "login": "awiteck",
+      "name": "Aidan Witeck"
+    },
+    "body": "`\u03c6nodes` (and `\u03b7nodes`, `ynodes`, `nodes`) on a distributed `LatitudeLongitudeGrid` return the interior one halo cell early, on any partition and even on a single rank. The distributed constructor builds latitude with `H\u03c6 + 1` halos (`distributed_grids.jl`, for the partitioned metrics) while the grid records `Hy = H\u03c6`, and `_property` slices the parent array by the grid's halo. Indexing by grid index (`\u03c6node(i, j, k, grid, ...)`) is correct.\r\n\r\nReproduction (ran on my M5 macbook pro):\r\n\r\n```julia\r\nusing MPI, Oceananigans\r\nusing Oceananigans.DistributedComputations: Distributed\r\nMPI.Init()\r\n\r\nkw = (size = (8, 4, 2), longitude = (0, 8), latitude = (0, 4), z = (0, 2))\r\nserial      = LatitudeLongitudeGrid(CPU(); kw...)\r\ndistributed = LatitudeLongitudeGrid(Distributed(CPU()); kw...)\r\n\r\n\u03c6nodes(serial, Center())        # [0.5, 1.5, 2.5, 3.5]\r\n\u03c6nodes(distributed, Center())   # [-0.5, 0.5, 1.5, 2.5]\r\n\u03c6nodes(serial, Face())          # [0.0, 1.0, 2.0, 3.0, 4.0]\r\n\u03c6nodes(distributed, Face())     # [-1.0, 0.0, 1.0, 2.0, 3.0]\r\naxes(serial.\u03c6\u1d43\u1d9c\u1d43, 1), axes(distributed.\u03c6\u1d43\u1d9c\u1d43, 1), distributed.Hy   # -2:7, -3:8, 3\r\n```\r\n\r\nFix: `_property` takes the offset from the array's own axes instead of the grid's halo. For every other grid and coordinate the two agree, so the slice is unchanged. The \"Distributed grids have the nodes of the global grid\" MPI test now also checks the interior views against the global grid.",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-17T18:32:27Z",
+    "deletions": 3,
+    "labels": [],
+    "mergedAt": "2026-12-17T22:07:37Z",
+    "number": 6712,
+    "title": "Fix interior node views on the distributed LatitudeLongitudeGrid"
+  }
+]

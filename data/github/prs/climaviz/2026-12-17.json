@@ -1,0 +1,20 @@
+[
+  {
+    "additions": 279,
+    "author": {
+      "id": "MDQ6VXNlcjIyMTYwMjU3",
+      "is_bot": false,
+      "login": "AlexisRenchon",
+      "name": "Alexandre Alexis Renchon"
+    },
+    "body": "## What\n\n`dashboard_paramviz()` now serves a single page with a **Parameterisation** dropdown. Picking a model rebuilds its sliders, 3D surface and driver curves in place.\n\nBuilt-in models:\n\n| key | model |\n|---|---|\n| `damm_model` | Heterotrophic respiration (DAMM). Numerics unchanged: identical to the previous implementation at 2,000 random points |\n| `beer` | Canopy absorbed PAR (Beer\u2013Lambert) |\n| `leaf_an_ci` | Leaf net photosynthesis vs c\u1d62 (Farquhar C3) |\n\n```julia\nusing ClimaViz, Bonito, Unitful, UnitfulMoles\ndashboard_paramviz()               # opens on DAMM; switch from the dropdown\ndashboard_paramviz(\"leaf_an_ci\")   # choose the model shown first\ndashboard_paramviz(; ip = \"0.0.0.0\", proxy_url = \"https://\u2026/\")  # behind a reverse proxy\n```\n\n## How\n\n- `ext/ParamVizExt/builtin_models.jl`: `BUILTIN_MODELS` registry of `ParamModel(label, description, f, setup)`. Each model is a self-contained Julia function with no ClimaLand dependency, so adding one takes a single entry. The selector app maps the dropdown index to a freshly built panel. Old WebGL contexts are cleaned up on each switch.\n- `ext/ParamVizExt/generate_fig.jl`: the body of `webapp` moved to `_param_panel` (it returns the DOM). `webapp` is now a thin `App` wrapper, so the public API is unchanged.\n- New kwarg `proxy_url` on `dashboard_paramviz` for serving from a VM.\n- Dimensionless params use `NoUnits` instead of dummy `(m, m)` units. The DAMM output unit is declared as kg\u2192mg C m\u207b\u00b3 s\u207b\u00b9; it was mol\u2192\u03bcmol m\u207b\u00b2 s\u207b\u00b9 before, with the same factor.\n- README, docstring, and `examples/paramviz/paramviz_local.jl` launcher.\n\n## Notes for review\n\n- `leaf_an_ci` follows **current** ClimaLand: `An = max(0, \u03b2\u00b7min(Ac, Aj) \u2212 Rd)` and `Kmm = Kc(1 + oi/Ko)`. The old example used `min(\u03b2\u00b7Ac, Aj) \u2212 Rd`. Extinction uses `K = ld / cos(\u03b8s)`.\n- The DAMM method on the exported `ClimaViz.parameterisation` was replaced by the internal `damm_rh`. User-defined `ClimaViz.parameterisation` methods + `webapp` work as before.\n- The DAMM page opens at Rh = 0 because the default \u03b8 equals the default \u03bd (saturated soil). This is pre-existing behaviour: every slider starts mid-range.\n\n## Testing\n\n- Headless Chrome (CDP) drove DAMM \u2192 Beer \u2192 leaf \u2192 DAMM. Each switch left one canvas and the right slider count, with no JS exceptions. After switching back, a slider still updates the readout and the figure. Starting on `leaf_an_ci` opens on that model.\n- Checked the numbers: Beer matches the closed form. Leaf A\u2099 at 400 ppm, 25 \u00b0C and Vcmax25 = 60 \u00b5mol m\u207b\u00b2 s\u207b\u00b9 gives \u2248 18.6 \u00b5mol m\u207b\u00b2 s\u207b\u00b9.\n- `Pkg.test()` not run: the tests don't load ParamVizExt (Unitful isn't in the test target).\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-17T17:40:00Z",
+    "deletions": 63,
+    "labels": [],
+    "mergedAt": "2026-12-17T17:42:39Z",
+    "number": 76,
+    "title": "ParamViz: one app with a dropdown to pick the parameterisation"
+  }
+]
