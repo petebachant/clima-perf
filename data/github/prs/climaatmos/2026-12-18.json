@@ -1,0 +1,108 @@
+[
+  {
+    "additions": 309,
+    "author": {
+      "id": "MDQ6VXNlcjExNTk4NDMz",
+      "is_bot": false,
+      "login": "szy21",
+      "name": "Zhaoyi Shen"
+    },
+    "body": "<!--- THESE LINES ARE COMMENTED -->\r\n## Purpose \r\n<!--- One sentence to describe the purpose of this PR, refer to any linked issues:\r\n#14 -- this will link to issue 14\r\nCloses #2 -- this will automatically close issue 2 on PR merge\r\n-->\r\nAdd the provisional parameter `cloud_ice_relative_variance_floor` (default `0.54`) alongside `cloud_liquid_relative_variance_floor` (renamed from `cloud_condensate_relative_variance_floor`, default changed from `0.25` to `0.20`), and blend the unresolved in-cloud relative-variance floor of the shortwave effective-thickness factor (`set_sw_cloud_optical_depth_factor!`) linearly in the ice cloud-condensate mass fraction `q_ice / (q_liq + q_ice)` (`phase_blended_rv_floor`). Also tapers the floor with horizontal grid spacing so it's scale aware.\r\n\r\nIn AMIP, separating the higher subgrid inhomogeneity of coarse-grid ice and convective anvil clouds (`0.54`) from liquid marine boundary-layer and storm-track cloud decks (`0.20`) reduces tropical deep-anvil shortwave over-reflectance while brightening subtropical stratocumulus and extratropical liquid decks.\r\n\r\n## To-do\r\n<!---  list of proposed tasks in the PR, move to \"Content\" on completion \r\n- Proposed task\r\n-->\r\n\r\n\r\n## Content\r\n<!---  specific tasks that are currently complete \r\n- Solution implemented\r\n-->\r\n\r\n\r\n<!---\r\nReview checklist\r\n\r\nI have:\r\n- followed the codebase contribution guide: https://clima.github.io/ClimateMachine.jl/latest/Contributing/\r\n- followed the style guide: https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/\r\n- followed the documentation policy: https://github.com/CliMA/policies/wiki/Documentation-Policy\r\n- checked that this PR does not duplicate an open PR.\r\n\r\nIn the Content, I have included \r\n- relevant unit tests, and integration tests, \r\n- appropriate docstrings on all functions, structs, and modules, and included relevant documentation.\r\n\r\n-->\r\n\r\n----\r\n- [ ] I have read and checked the items on the review checklist.\r\n",
+    "changedFiles": 9,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-16T06:44:31Z",
+    "deletions": 78,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-18T07:43:40Z",
+    "number": 5058,
+    "title": "Blend the shortwave cloud relative-variance floor by condensate phase"
+  },
+  {
+    "additions": 195,
+    "author": {
+      "id": "MDQ6VXNlcjExOTY2OTY=",
+      "is_bot": false,
+      "login": "trontrytel",
+      "name": "Anna Jaruga"
+    },
+    "body": "- Update to renamed MicrophysicsSolvers (used to be BulkTendencies). The 1M and 2M cell steps call `coupled_step`, and 0M calls `CM0.remove_precipitation` directly.\n- Rate diagnostics: the 57 `mp1m_` / `mp1mup_` / `mp1men_` diagnostics are temporarily deleted, along with their YAML lists, the CI plot panels and two helpers only they used. I'm working on adding it back, but it needs to be consistent with the new timestepping.\n- Beres latent heating: setting `nogw_beres_heating_latent: true` now raises an error. Four latent Beres tests are marked `@test_broken`: three unit tests and one single-column test. The same reason as deleted diagnostics - the old version of estimating heating from phase change doesn't work with the split timestepping. I'm working on updating it cc @ray-chew \n- Compat and manifest: compat is 0.52, and .buildkite/Manifest-v1.13.toml pins the registered 0.52.0. Only the version and hash lines change.\n- Reproducibility: ref_counter is unchanged.",
+    "changedFiles": 40,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-18T16:44:11Z",
+    "deletions": 1694,
+    "labels": [
+      {
+        "color": "70E5FE",
+        "description": "",
+        "id": "LA_kwDOFoZ0Vs7tELZP",
+        "name": "Microphysics"
+      },
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-18T17:35:19Z",
+    "number": 5068,
+    "title": "Update to CloudMicrophysics 0.52"
+  },
+  {
+    "additions": 196,
+    "author": {
+      "id": "MDQ6VXNlcjE0MjkwNDQ1",
+      "is_bot": false,
+      "login": "sajjadazimi",
+      "name": "Sajjad Azimi"
+    },
+    "body": "0M sent snow formed aloft straight to the surface, building snowpacks on tropical land that cooled the surface and destabilized the coarse AMIP at dt = 360 s. Falling snow now melts into rain where the wet-bulb temperature is above freezing, limited by the heat that brings the air to freezing; the fusion energy comes from that cell.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-17T23:04:10Z",
+    "deletions": 28,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-18T19:39:29Z",
+    "number": 5065,
+    "title": "Melt falling 0M snow above the wet-bulb freezing level"
+  },
+  {
+    "additions": 57,
+    "author": {
+      "id": "U_kgDOBdh4bA",
+      "is_bot": false,
+      "login": "ph-kev",
+      "name": "Kevin Phan "
+    },
+    "body": "This PR makes a breaking release of ClimaAtmos. \n\n<details>\n<summary>Manifest changes from Pkg.update()</summary>\n\n```julia-repl\n  [b2c96348] ~ ClimaAtmos v0.43.3 `..` \u21d2 v0.44.0 `..`\n  [033835bb] \u2191 JLD2 v0.6.7 \u21d2 v0.6.8\n    Updating `~/worktree/ClimaAtmos.jl/release/.buildkite/Manifest-v1.13.toml`\n  [d360d2e6] \u2191 ChainRulesCore v1.26.10 \u21d2 v1.27.0\n  [b2c96348] ~ ClimaAtmos v0.43.3 `..` \u21d2 v0.44.0 `..`\n  [f151be2c] \u2191 EnzymeCore v0.8.29 \u21d2 v0.8.30\n  [61eb1bfa] \u2191 GPUCompiler v2.28.1 \u21d2 v2.32.0\n  [096a3bc2] \u2191 GPUToolbox v3.9.0 \u21d2 v3.10.0\n  [d1acc4aa] \u2191 IntervalArithmetic v1.0.14 \u21d2 v1.0.15\n  [033835bb] \u2191 JLD2 v0.6.7 \u21d2 v0.6.8\n  [ba0b0d4f] \u2191 Krylov v0.10.12 \u21d2 v0.10.13\n  [929cbde3] \u2191 LLVM v10.10.0 \u21d2 v10.12.0\n  [11f193de] \u2191 LMDB v3.0.1 \u21d2 v3.0.2\n  [77ba4419] \u2191 NaNMath v1.1.5 \u21d2 v1.2.0\n  [a01a1ee8] \u2191 RRTMGP v1.3.0 \u21d2 v1.4.0\n  [f2b01f46] \u2191 Roots v3.0.16 \u21d2 v3.0.18\n  [fdea26ae] \u2191 SIMD v3.8.2 \u21d2 v3.10.1\n  [100744f9] \u2191 ThreadTeams v2.0.0 \u21d2 v2.0.1\n  [0fe1646c] \u2191 UnrolledUtilities v0.1.14 \u21d2 v0.1.15\n  [d1e2174e] \u2191 CUDA_Compiler_jll v0.6.8+0 \u21d2 v0.6.9+0\n  [4ee394cb] \u2191 CUDA_Driver_jll v13.5.0+2 \u21d2 v13.5.1+0\n  [76a88914] \u2191 CUDA_Runtime_jll v0.26.1+0 \u21d2 v0.26.2+0\n  [aacddb02] \u2191 JpegTurbo_jll v3.2.1+0 \u21d2 v3.2.2\n  [7e76a0d4] \u2191 Libglvnd_jll v1.7.1+1 \u21d2 v1.7.2+0\n  [ef6e0fe3] \u2191 NVPTX_LLVM_Backend_jll v23.1.2+4 \u21d2 v23.1.2+5\n  [a65dc6b1] \u2191 Xorg_libpciaccess_jll v0.19.0+0 \u21d2 v0.19.1+0\n```\n\n</details>",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-18T18:31:21Z",
+    "deletions": 50,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-18T21:23:36Z",
+    "number": 5069,
+    "title": "Release v0.44.0"
+  }
+]

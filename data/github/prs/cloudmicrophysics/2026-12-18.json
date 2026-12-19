@@ -1,0 +1,53 @@
+[
+  {
+    "additions": 996,
+    "author": {
+      "id": "MDQ6VXNlcjExOTY2OTY=",
+      "is_bot": false,
+      "login": "trontrytel",
+      "name": "Anna Jaruga"
+    },
+    "body": "## Summary\n\nCleans up obsolete bulk-microphysics tendency and sub-step solver code following `CliMA/ClimaAtmos.jl#4993` and `CliMA/ClimaAtmos.jl#5059`, and renames `BulkMicrophysicsTendencies` to `MicrophysicsSolvers` (closes #864).\n\nThere will be a followup cleanup in tests (some ideas here #872) and docs.\n\n### Changes\n\n- **Breaking version bump (`0.51.2` -> `0.52.0`)**:\n  - Bumped `Project.toml` version to `0.52.0` for the module rename, legacy API removals, and `coupled_step` / parameter container updates.\n\n- **Module rename (`BulkMicrophysicsTendencies` -> `MicrophysicsSolvers`) & unified `coupled_step` API**:\n  - Replaced `src/BulkMicrophysicsTendencies.jl` with `src/MicrophysicsSolvers.jl`.\n  - Exported the unified solver interface: `MicrophysicsScheme`, `Microphysics1Moment`, `Microphysics2Moment`, `ThermodynamicConstraint`, `FixedDensityEnergy`, `FixedPressureEnthalpy`, `Condensates1M`, `WarmRain2M`, and `coupled_step`.\n  - Removed the `coupled_step_1m` and `coupled_step_2m` forwarding aliases in favor of scheme-dispatched `coupled_step(::Microphysics1Moment, ...)` and `coupled_step(::Microphysics2Moment, ...)`.\n  - Grouped the returned limiter scaling factors into a `limiters` `NamedTuple` (`(; \u03b1_cap, f_lim, f_melt)` for 1M and `(; f_lim)` for 2M, dropping the inactive `\u03b1_cap` output from 2M).\n\n- **Removal of `bulk_microphysics_tendencies` and legacy average/sub-step tendency solvers**:\n  - Deleted `bulk_microphysics_tendencies` across 0M (`src/solvers/scheme_0m.jl` and `Microphysics0Moment`), 1M, 2M warm-rain, and fused 2M + P3, along with `warm_rain_tendencies_2m` and `no_rates`.\n  - Removed `TendencyMode`, `Instantaneous`, `InstantaneousVerbose`, `LinearizedAverage`, `LinearizedAverageVerbose`, and deleted `src/solvers/legacy_average.jl`.\n\n- **Removal of obsolete solver options, dead internal helpers, and unread 2M/P3 parameter fields**:\n  - Removed `PerProcessVaporRelaxation`, `JointVaporRelaxation`, `BackwardEulerSubstep`, `ExponentialSubstep`, and the `vapor_relaxation` and `substep_solver` fields from `Microphysics1MOptions`.\n  - Removed `SubstepThermodynamics` and `ReferenceHeating` from `src/solvers/thermodynamics.jl` and made `constraint::ThermodynamicConstraint` required in joint vapor relaxation.\n  - Simplified `donor_linearization.jl`, `exponential_cell_solve.jl`, `process_terms.jl`, `joint_relaxation.jl`, `scheme_1m.jl`, and `scheme_2m.jl` to retain only the exponential cell solver with unconditional joint vapor relaxation on `LinearizationPools` (dropping `backward_euler_solve`, `_solve_2x2`, `_relaxation_transfer`, `limiter_decay_totals`, `VaporExchange`/`VaporRelaxation` dispatch arms, plain-state `q` overloads, `species_tendency`, `_microphysics_source_terms`, `donor_linearization!`, unused default arguments, and unused `q_ice`/`numadj` evaluations in `_warm_rain_rates_2m`).\n  - Removed unread parameter container fields left over from the deleted fused 2M/P3 tendency path: `WarmRainParams2M.subdep`, and `ice_nucleation`, `rain_freezing`, and `inp_depletion_model` on `P3IceParams` (along with the `inp_depletion_model` keyword on `P3IceParams` and `Microphysics2MParams`).\n\n- **Currently available diagnostics**:\n  - **`MicrophysicsSolvers.coupled_step` outputs**:\n    - **1-Moment (`Microphysics1Moment()`)**: returns `(; q_new, q_out, \u0394T, rates, limiters)`:\n      - `rates::NamedTuple`: realized **post-limiter** step-mean rates `[kg/kg/s]` for all 19 individual microphysical processes (`S_phase_change_vap_lcl`, `S_phase_change_vap_icl`, `S_acnv_lcl_rai`, `S_acnv_icl_sno`, `S_accr_lcl_rai`, `S_accr_lcl_sno_cold`, `S_accr_lcl_sno_warm`, `S_accr_melt_lcl_sno`, `S_accr_icl_rai`, `S_accr_melt_icl_rai`, `S_accr_freeze_icl_rai`, `S_accr_icl_sno`, `S_accr_rai_sno_cold`, `S_accr_melt_rai_sno`, `S_phase_change_vap_rai`, `S_phase_change_vap_sno`, `S_melt_icl_lcl`, `S_melt_sno_rai`, `S_freeze_lcl_icl`), closing the cell mass budget `(q_new - q - S_in * \u0394t + q_out) / \u0394t`.\n      - `q_out::Condensates1M` (sedimentation mass outflow `[kg/kg]`), `\u0394T` (latent-heat temperature change `[K]`), and `limiters = (; \u03b1_cap, f_lim, f_melt)` `[-]`.\n    - **2-Moment Warm Rain (`Microphysics2Moment()`)**: returns `(; x_new, x_out, \u0394T, rates, limiters)`:\n      - `rates::NamedTuple`: realized **post-limiter** step-mean mass process rates `(; cond, acnv, accr, evap)` `[kg/kg/s]`, closing the liquid and rain mass budgets.\n      - `x_out::WarmRain2M` (mass and number sedimentation outflow), `\u0394T` `[K]`, and `limiters = (; f_lim)` `[-]`.\n  - **Standalone physical diagnostics modules**:\n    - `CloudDiagnostics`: radar reflectivity (`radar_reflectivity_1M`, `radar_reflectivity_2M`) and cloud droplet effective radius (`effective_radius_const`, `effective_radius_Liu_Hallet_97`, `effective_radius_2M`).\n    - `PrecipitationSusceptibility`: autoconversion and accretion susceptibility rates (`precipitation_susceptibility_autoconversion`, `precipitation_susceptibility_accretion`).\n\n- **Tests & documentation**:\n  - Deleted obsolete tendency/sub-step test files (`bulk_tendencies_tests.jl`, `bulk_tendencies_quadrature_tests.jl`, `bulk_step_accuracy_tests.jl`, `bulk_exponential_substep_tests.jl`, `bulk_tendencies_2m_average_tests.jl`) and updated remaining solver, AD, GPU, type-stability, return-type, and performance tests.\n  - Updated `AGENTS.md`, `docs/src/API.md`, `docs/src/plots/BulkTendencies_plots.jl`, and doc cross-references (a full prose refresh of `BulkTendencies.md` and revamped solver tests will follow in a separate PR).\n",
+    "changedFiles": 42,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOFzm_uM8AAAABnmWdZQ",
+        "number": 864,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkzODk2NjA2MDA=",
+          "name": "CloudMicrophysics.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/CloudMicrophysics.jl/issues/864"
+      }
+    ],
+    "createdAt": "2026-12-17T17:42:22Z",
+    "deletions": 7604,
+    "labels": [
+      {
+        "color": "dfaaf4",
+        "description": "Large-scale code improvement",
+        "id": "LA_kwDOFzm_uM8AAAABDFgzqw",
+        "name": "Refactor :star2:"
+      },
+      {
+        "color": "A5E123",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACboRpdg",
+        "name": "Approved :four_leaf_clover:"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-18T05:29:19Z",
+    "number": 871,
+    "title": "End of the year code cleanup"
+  }
+]
