@@ -1,0 +1,90 @@
+[
+  {
+    "additions": 1209,
+    "author": {
+      "id": "MDQ6VXNlcjExOTY2OTY=",
+      "is_bot": false,
+      "login": "trontrytel",
+      "name": "Anna Jaruga"
+    },
+    "body": "Closes #872\n\n### Summary\n\nReorganizes the `test/` directory into domain folders, replaces stale `bulk_*` test filenames, cleans up unphysical and broken test assertions, and expands test coverage across `MicrophysicsSolvers` and previously untested helpers.\n\n### Changes\n\n- **Test folder structure & naming cleanup**:\n  - Organized all test files into 7 domain folders (`test/aerosols_and_nucleation/`, `test/microphysics/`, `test/microphysics_solvers/`, `test/diagnostics/`, `test/common/`, `test/quality/`, and `test/gpu/`) with consistent `snake_case` naming (`bulk_*` \u2192 `microphysics_solvers/*`).\n  - Updated `test/runtests.jl`, Buildkite CI pipelines, `AGENTS.md`, and documentation references.\n  - Folded `type_stability_tests.jl` (`coupled_step` inference and broadcast `eltype` checks) into `test/quality/return_type_tests.jl` and removed the standalone file.\n\n- **Test bug fixes & physicality cleanup**:\n  - Fixed a silent missing `@test` in `cloud_diagnostics_tests.jl` and replaced always-true `!= NaN` checks with `!isnan(...)` in `microphysics_2m_tests.jl` (plus removed unused/duplicate lines in `common_functions_tests.jl` and `microphysics_noneq_tests.jl`).\n  - Constrained the random cell sweeps in `cell_step_1m_tests.jl` and `cell_step_2m_tests.jl` to physically consistent states (temperature-gated phase coexistence, paired 2M mass/number within `[x_min, x_max]`, and terminal-velocity-derived `D_sed` over physical cell depths `\u0394z`), while keeping dedicated corrupted-transport guard testsets.\n  - Replaced `q_tot = 0` states having positive condensate in `microphysics_1m_tests.jl` with `q_tot >= sum(q_cond)`.\n\n- **Expanded `MicrophysicsSolvers` coverage (#872)**:\n  - Added `donor_linearization_tests.jl` directly unit-testing `Condensates1M` / `WarmRain2M` indexing, `LinearizedTendency`, `donor_coefficients`, `donor_linearization`, `ExponentialPropagator`, `exponential_solve`, `exponential_solve_within_phase`, `donor_rates`, `_heating_factor`, and `_vapor_limiter_\u03b1`.\n  - Tested all non-default `Microphysics1MOptions` variants, vertical-velocity-dependent `Kessler1M` (`w != 0`), truly disabled vapor exchange (`!_has_vapor_exchange`), cold / `f_liq`-ramp / warm 1M collision branches, and the structural `M_cp == 0` invariant through `coupled_step`.\n  - Added WBF, `sink_only` sign-reversal, pool-bounded thin-cloud evaporation, and `\u03b1_cap < 1` vapor-limiter tests in `joint_relaxation_tests.jl`.\n  - Added 2M `coupled_step` tests for unlimited SB2006 rain PDF (`is_limited = false`), empty-cell CCN activation (`S_in.n_lcl > 0`, `S_in.q_lcl == 0`), and mixed `ForwardDiff.Dual`/plain return-type sweeps in `return_type_tests.jl`.\n\n- **Additional domain & parameter test coverage**:\n  - Added `strict = true` override validation for all shipped TOML parameter files (`CliMA_1M.toml`, `ARG2000.toml`, `SB2006_limiters.toml`) in `parameter_name_maps_tests.jl`.\n  - Added unit tests for `ThermodynamicsInterface` helpers in `common_functions_tests.jl`.\n  - Expanded `nucleation_tests.jl` to run in `Float64` and `Float32` and cover `apparent_nucleation_rate`, `organic_nucleation_rate`, `organic_and_h2so4_nucleation_rate`, and the ternary/ion-induced channels of `h2so4_nucleation_rate`.\n  - Extended `precipitation_susceptibility_tests.jl` to `Float32`, `@inferred`, and the trace-rain / `x_star`-saturated limit.\n",
+    "changedFiles": 54,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOFzm_uM8AAAABpnQH3g",
+        "number": 872,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkzODk2NjA2MDA=",
+          "name": "CloudMicrophysics.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/CloudMicrophysics.jl/issues/872"
+      }
+    ],
+    "createdAt": "2026-12-18T16:32:04Z",
+    "deletions": 329,
+    "labels": [
+      {
+        "color": "85ad9c",
+        "description": "All things that matter",
+        "id": "MDU6TGFiZWwzMjAxNzIwNTk5",
+        "name": "CI tests & docs"
+      },
+      {
+        "color": "dfaaf4",
+        "description": "Large-scale code improvement",
+        "id": "LA_kwDOFzm_uM8AAAABDFgzqw",
+        "name": "Refactor :star2:"
+      },
+      {
+        "color": "A5E123",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACboRpdg",
+        "name": "Approved :four_leaf_clover:"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-19T00:11:43Z",
+    "number": 875,
+    "title": "Refactor tests after the timestepper change"
+  },
+  {
+    "additions": 975,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "## Summary\n\nThe SB2006 size distributions of the 2-moment scheme now bound only the mean particle mass. From the specific content $`q`$ and the specific number $`n`$ of a species:\n\n```math\n\\overline{x} = \\min\\left(x_{\\max}, \\max\\left(x_{\\min}, \\frac{q}{n}\\right)\\right), \\qquad \\overline{n} = \\frac{q}{\\overline{x}},\n```\n\nand the distribution follows from $`\\overline{x}`$ and $`\\overline{n}`$. For rain, the specific number distribution is $`n(D) = n_0 e^{-D/\\overline{D}}`$ with $`\\overline{D} = (\\overline{x} / \\pi \\rho_w)^{1/3}`$ and $`n_0 = \\overline{n} / \\overline{D}`$; the cloud droplet distribution is bounded the same way. Each distribution then always holds the mass of the state, and its shape depends only on $`q / n`$, not on the air density.\n\nThe rates follow from the bounded distribution:\n\n- mass rates and shapes come from the bounded distribution;\n- a number sink acts on the particles of the state, $`\\partial_t n = (n / \\overline{n})\\, \\partial_t \\overline{n}`$, so it removes only particles that exist;\n- a number gain set by a mass is not scaled, since it counts new particles of a given mass, as for the drops of mass $`x^*`$ that autoconversion makes: $`\\partial_t n_r = \\partial_t q_r / x^*`$;\n- a gain of one new particle per removed particle follows the scaled sink, as for freezing: $`\\partial_t n_i = -\\partial_t n_c`$, and breakup, a multiple of the self-collection rate, carries the same factor.\n\nA species is present where $`q`$ is at least `\u03f5_numerics`, whatever its number. Mass without number has $`\\overline{n} = q / x_{\\max}`$, the particles of the largest mean mass, so the mass rates are continuous as $`n \\to 0`$ and the number sinks, which scale with $`\\max(n, 0) / \\overline{n}`$, vanish.\n\nRemoved: the SB2006 limits on the intercept $`N_0`$ and the slope $`\\lambda_r`$ (Eqs. 94 to 97), the rain distribution without bounds, and the keyword `is_limited`.\n\n**Breaking changes**\n\n- `RainParticlePDF_SB2006` is the one rain distribution, a concrete type with the fields `xr_min`, `xr_max`, `\u03c1w` and `\u03c10`; its former fields `\u03bdr`, `\u03bcr`, `N0_min`, `N0_max`, `\u03bb_min` and `\u03bb_max`, the types `RainParticlePDF_SB2006_limited` and `RainParticlePDF_SB2006_notlimited`, and `islimited` are removed, and the ClimaParams parameters of these fields are no longer read.\n- The keyword `is_limited` of `RainParticlePDF_SB2006`, `SB2006`, `WarmRainParams2M`, `P3IceParams` and `Microphysics2MParams` is removed.\n- `cloud_liquid_self_collection` takes the droplet number `N_lcl` before `dN_lcl_dt_au`.\n- `SB2006_limiters.toml` is `SB2006_paper.toml`, with the minimal raindrop mass of the paper only.\n- The 2-moment rain and cloud rates, the radar reflectivity and the effective radius change where a limit of the rain distribution was active or a mean mass lies outside its bounds.\n- Mass without number has nonzero mass rates, fall speeds, freezing and diagnostics, those of the particles of the largest mean mass; before, a number below `\u03f5_numerics` made them zero.\n\n<details>\n<summary>Motivation and details</summary>\n\n### Why the limits on $`N_0`$ and $`\\lambda_r`$ go\n\nWhere one of the SB2006 limits on $`N_0`$ or $`\\lambda_r`$ was active, the distribution described a rain mass and number that differ from the state. The rates of fall speed, evaporation, self-collection, breakup and the collisions with ice then referred to that other mass and number. With their default values the limits also excluded physical rain:\n\n- $`\\lambda_r \\le 10^4\\,\\mathrm{m^{-1}}`$ excluded drizzle with a mean drop diameter $`\\overline{D}_r = 1 / \\lambda_r`$ below 0.1 mm;\n- $`N_0 \\le 2 \\times 10^7\\,\\mathrm{m^{-4}}`$ excluded many small drops at a given rain water content.\n\nThe bounds on the mean mass exclude only mean masses outside the range of the category: for rain, $`\\overline{D}_r`$ ranges from 0.044 mm at the separation mass $`x^*`$ between cloud and rain to 1.2 mm at the largest mean drop mass. The rain distribution without bounds is removed as well; its mean drop mass had no upper bound, which made the breakup rate grow without bound.\n\n### The number rule in the code\n\nEach number sink is written as the loss of the bounded distribution times $`n / \\overline{n}`$, next to the equation it follows: autoconversion and cloud self-collection, accretion, rain self-collection, the number loss of rain evaporation, Bigg freezing of rain and cloud, and the droplets and drops that ice collects in the P3 liquid-ice collisions. Where a sink is linear in the number, this equals the rate with the number of the state.\n\n### Other changes\n\n- The exponents of the rain distribution in mass, $`(\\nu, \\mu) = (-2/3, 1/3)`$, are constants of the exponential form and no longer read from ClimaParams (`SB2006_rain_distribution_coeff_nu` and `_mu`); they were used only by the radar reflectivity and the effective radius.\n- The SB2006 rain terminal velocity integrates over the drops with a positive fall speed for every distribution, as the distribution without bounds did.\n- The radar reflectivity and the effective radius integrate the bounded distribution, which holds the mass of the state; with the state number and the bounded shape they would describe a different mass.\n- The redundant bound of the mean drop mass in the breakup rate is removed, and so is a guard of rain evaporation that the bound makes unreachable.\n- The P3 lookup tables span the bounds of the mean mass of each liquid distribution, and their cloud scales use the bounded mean mass and number. The rain axis now spans about $`e^{9.9}`$ instead of $`e^{6.9}`$ with the same 12 points, so the collected rain number and the rain rime volume interpolate less accurately; more rain points would be a separate change.\n\n### Tests\n\n- The rain and cloud distributions hold the state mass, and keep the number where the mean mass is within its bounds.\n- Without number, the mass rates and fall speeds are continuous and the number sinks are zero, for the 2-moment rates, Bigg freezing and the P3 liquid scales.\n- Outside the bounds, the mass rates and number gains of autoconversion, accretion, cloud and rain self-collection, rain evaporation, Bigg freezing and the P3 liquid-ice collisions equal those of the bounded distribution, and their number sinks equal its sinks times $`N / \\overline{N}`$; the radar reflectivity and the effective radius do not depend on the state number.\n- The GPU test values of the rain rates are those of the bounded distribution (mean drop mass $`6 \\times 10^{-11}`$ kg, below `xr_min`).\n- The table tests check the rain axis against `[xr_min, xr_max]` and take 9 points on the rain axis of their test grid; the elasticity of the collected rain number differs from the quadrature by up to 0.2.\n- The liquid-ice collision tests shed with rain of $`3 \\times 10^{-4}`$ kg m$`^{-3}`$ and $`10^4`$ drops m$`^{-3}`$, because the earlier rain had a mean drop mass below `xr_min` and no longer sheds.\n- The pinned errors of the warm rain cell step against its fine reference change because the reference changed: the limit on the intercept was active in the reference of 80 of the 240 cases and in the start state of 38. In the case of the largest number error (cloud and rain at saturation, one step of 600 s) the step is unchanged; the rain number of the reference rises to $`4 \\times 10^4`$ and falls to $`2.1 \\times 10^4`$ per kg, which one pass cannot follow, where it ended at $`4.9 \\times 10^4`$ per kg with the limit. With two passes the errors are those of before.\n\n### Series\n\nThis is the first of a series. The next PR bounds the 2-moment numbers at the start of the cell step instead of relaxing them. A later PR separates the shape, the closure and the material of the liquid size distributions, as P3 does for ice, and names them once; the coupled cell step with P3 ice follows on it.\n\n</details>\n",
+    "changedFiles": 33,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-18T21:35:04Z",
+    "deletions": 1010,
+    "labels": [
+      {
+        "color": "A5E123",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACboRpdg",
+        "name": "Approved :four_leaf_clover:"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-19T04:12:14Z",
+    "number": 879,
+    "title": "feat(2M)!: bound only the mean particle mass of the SB2006 size distributions"
+  }
+]
