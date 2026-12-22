@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 96,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Why\n\nThe PROPHET updraft filter (`enforce_edmf_updraft_constraints!`) resets draft `mse`, `q_tot`, and tracers to the grid mean and zeroes `u\u2083\u02b2` where `\u03c1a` is negligible. The updraft scalar solves and the 0M, 1M, and 2M updraft microphysics skip cells without a draft. All of them compared `\u03c1a` against `\u03f5_numerics(FT) = cbrt(floatmin(FT))`, which is `2.3e-13` in Float32 and `2.8e-103` in Float64, so the two precisions classified different cells as draft-free.\n\nIn BOMEX, a trace `\u03c1a` of about `1e-27 kg/m\u00b3` sits above the cumulus top. In Float32, the filter resets its draft scalars after every stage and substep. In Float64, the cell keeps stale, dense draft scalars, which hold the face below it closed while the Float32 draft rises through it. This is the Float32-Float64 difference the numerics suite reports for BOMEX.\n\n## Summary\n\n- **Threshold:** `negligible_updraft_\u03c1a(FT) = FT(\u03f5_numerics(Float32))`, about `2.3e-13 kg/m\u00b3` in every float type, defined in `src/prognostic_equations/mass_flux_closures.jl`.\n- **Updraft filter:** `enforce_edmf_updraft_constraints!` uses it for the scalar reset and for zeroing `u\u2083\u02b2` on draft-free faces.\n- **Updraft scalar solves:** seven draft-mass tests in `edmf_scalar_solves.jl` and `edmf_updraft_sweep.jl` use it: the entry clamps `\u03c1a\u00b9\u03c7\u00b9 \u2264 \u03c1\u03c7`, the updraft face conductance, the 1M cloud relaxation coefficients, the clamp after the downward water borrow, the `q_tot` clamp after the total-water step, and the updraft diffusion source in the enthalpy step.\n- **Microphysics:** the `has_updraft` tests in `sweep_0m.jl` and `sweep_edmfx_helpers.jl` (shared by the 1M and 2M sweeps) use it.\n- **One definition:** the scalar-solve and microphysics sites do not affect the BOMEX case below; they change so that the filter, the solves, and the microphysics agree on which cells are draft-free.\n- **Results:** Float32 results are unchanged, since the Float32 threshold is the same expression. Float64 results with `PrognosticEDMFX` change. No reproducibility job runs `PrognosticEDMFX` in Float64, so `ref_counter.jl` stays as is.\n- **Docs, changelog, test:** `docs/src/prophet_numerics.md` and `NEWS.md` are updated. A new testset in `test/prognostic_equations/column_physics_step_tests.jl` checks, in both float types, that the filter resets the same trace-mass cells and zeroes the same faces; its Float64 half fails on `main`.\n\n## Verification\n\nBOMEX production window of the numerics suite (two 120 s steps) from one Float64 state after 1 h of spin-up, CPU. Updraft covariant `u\u2083` on the faces at the draft top:\n\n| Face | Float64, `main` | Float64, this PR | Float32 (both) |\n|---|---:|---:|---:|\n| L37 | 101.0 | 103.0 | 103.0 |\n| L38 | 0 | 51.85 | 51.85 |\n| L39 | 0 | 42.21 | 42.21 |\n| L40 | 0 | 38.13 | 38.12 |\n| L41 | 0 | 29.11 | 29.10 |\n\nLargest max-norm relative Float64-Float32 difference over all prognostic variables after the window: `1.0` on `main` (draft `q_lcl`; draft `q_tot` 0.55, draft `u\u2083` 0.26) and `2.9e-3` with this PR (grid-mean `u\u2083`; all draft scalars below `1e-4`).\n\nThe Float64 spin-ups of the numerics suite change with this PR, so its Float64 metrics shift.\n\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-20T21:51:03Z",
+    "deletions": 29,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-21T00:57:50Z",
+    "number": 5072,
+    "title": "Use one negligible-draft threshold across float types"
+  }
+]

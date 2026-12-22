@@ -1,0 +1,33 @@
+[
+  {
+    "additions": 1066,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Why\n\nThis is to avoid duplication of CMP code in the atmos implicit cloud transport solve (https://github.com/CliMA/ClimaAtmos.jl/pull/5064), which needs a local source before solving the column and consistent precipitation and freezing increments afterward. \n\n## Changes\n\n- Add `MicrophysicsSolvers.prepare_cloud_conversion` for a fixed-pressure, fixed-enthalpy 1M cloud solve. It returns `CloudConversionCoefficients`: the cloud source as `source - rate * q` with the candidate autoconversion sink and as `source_inactive - rate_inactive * q` without it, so a transport solve switches a cell out of the column active set by selecting coefficients. Cloud rates use the fixed-density derivative, while vapor feedback uses the fixed-pressure derivative.\n- At or below freezing, the vapor balance of the liquid pass includes the deposition on cloud ice and snow (Wegener-Bergeron-Findeisen), as in the joint relaxation of `coupled_step`, so cloud liquid evaporates in the step in which the ice phase grows. Where the vapor deficit exceeds the cloud content, the source keeps the evaporation as a sink bounded by the relaxation rate, with or without precipitation or deposition sharing the vapor.\n- `prepare_cloud_conversion` takes negative condensates as zero, and an empty cell has no cloud relaxation where the vapor excess lies within round-off of saturation or the formation of the phase is blocked. Both functions promote plain and `ForwardDiff.Dual` arguments to one number type.\n- Add `realize_cloud_conversion` to recover precipitation and freezing from the solved cloud content. The preparation step limits the implicit evaporation or sublimation rate once; realization guards the remaining donor pool without applying exponential depletion a second time.\n- Add `has_cloud_conversion` and the process partition `without_cloud_conversion`, `cloud_formation_only`, and `without_cloud_formation`, the parameter sets that split the processes between the transport solve and `coupled_step`.\n- Add `Parameters.without_processes` to disable selected processes together with their parameter data while preserving calibrated settings.\n\nThe existing `coupled_step` is unchanged. Melting and cross-phase collisions stay in that step so they share its energy budget. With a finite latent-heating cap, callers couple cloud formation only (`cloud_formation_only`) and keep the other sources in the full cell step (`without_cloud_formation`).\n\nThe split is documented in `docs/src/BulkTendencies.md` and tested in `test/microphysics_solvers/cloud_conversion_1m_tests.jl`, including a two-pass mixed-phase cell (freezing, accretion, each autoconversion law) that converges at first order to `coupled_step` with the processes of the split. `test/quality/return_type_tests.jl` covers the mixes of plain and `Dual` arguments.\n\nBumps minor release. \n\n",
+    "changedFiles": 12,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-19T18:45:01Z",
+    "deletions": 3,
+    "labels": [
+      {
+        "color": "A5E123",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACboRpdg",
+        "name": "Approved :four_leaf_clover:"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-21T22:58:16Z",
+    "number": 882,
+    "title": "Expose pointwise 1M cloud conversion for implicit transport solves"
+  }
+]

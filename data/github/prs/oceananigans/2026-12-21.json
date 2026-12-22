@@ -1,0 +1,20 @@
+[
+  {
+    "additions": 13,
+    "author": {
+      "id": "MDQ6VXNlcjc2NTc0MA==",
+      "is_bot": false,
+      "login": "giordano",
+      "name": "Mos\u00e8 Giordano"
+    },
+    "body": "It's well known that turning immutable structs to mutable can reduce compile-time because they can't be inlined anymore, they become pointers.  It appears that making `MultiRegionGrid` mutable specifically reduces substantially compile-time in some examples built in docs in Breeze.\n\nI'm opening this PR for discussion, I should point out important drawbacks of this change:\n\n* `MultiRegionGrid` can't be used anymore as kernel argument without a specific (copying) Adapt rule\n* `MultiRegionGrid` can't be traced by Reactant (not sure Adapt would help)\n\nNone of these cases show up in Oceananigans and Breeze repositories, but can't rule out there's someone else out there relying on these possibilities.\n\n---\n\n> Every `Field` and abstract operation stores its grid inline. For a `MultiRegionGrid` that inline copy contains all of its region grids and its connectivity: on a Yin-Yang grid a `CenterField` is 1384 bytes, 1352 of them the grid, and a model struct holding dozens of fields reaches tens of kilobytes. Building and passing values that size makes LLVM's x86 code generation superlinear (store merging in `DAGCombiner` and the post-RA scheduler), and a handful of host methods, such as the constructors of the model's time stepper and its `time_step!`, dominated the compile time of a Yin-Yang model in Breeze.\n> \n> A mutable `MultiRegionGrid` with `const` fields is stored as a pointer, so that a Yin-Yang `CenterField` is 40 bytes. Field names, constructors and type parameters are unchanged. A `MultiRegionGrid` is never passed to a kernel, which receives the region grids, and it is not traced by Reactant.\n> \n> `on_architecture` returns the grid itself when the architecture does not change: rebuilding a mutable grid would give one that is not `===` to the original, whereas rebuilding the immutable grid from the same arrays gave an identical one, and fields compare grids with `===`.",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-20T21:45:22Z",
+    "deletions": 5,
+    "labels": [],
+    "mergedAt": "2026-12-21T09:10:20Z",
+    "number": 6734,
+    "title": "Hold `MultiRegionGrid` by reference in Fields"
+  }
+]
