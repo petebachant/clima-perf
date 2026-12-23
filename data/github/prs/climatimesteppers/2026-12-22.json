@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 62,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "# Purpose\n\nThis PR adds `HOMMEM2b`, the IMEX ARK method M2b of [Guba et al. (2020)](https://doi.org/10.5194/gmd-13-6467-2020), section 4.3 and Table 1, next to `HOMMEM1`, which is the method M1 of the same paper. `HOMMEM2b` pairs the second-order explicit tableau of Kinnmark and Gray (1984a), whose stability interval on the imaginary axis extends to 4, with backward Euler at stages 2 to 5 and the stiffly accurate last stage d = (0, 0, 3/5, 0, 0, 2/5). Compared with `HOMMEM1`, it damps vertical acoustic waves with periods shorter than the timestep more strongly, and it is stable at longer timesteps. For a horizontal grid spacing of 3 km, the analysis of the paper (Figure 6) shows waves that grow by more than 10\u207b\u2076 per timestep from about 7 s with `HOMMEM2b`, against 3 s with `HOMMEM1`.\n\nWith this scheme, I can run my 3D box at 2km horizontal resolution and ~100m vertical resolution ~50% faster by (stably) increasing the time step from 3s (w/ ARS343 at 1 Newton iter) to 6s (w/ HOMMEM2b at 2 Newton iters).\n\n# Content\n\n- `HOMMEM2b` in `src/solvers/imex_tableaus.jl`, exported, with its docstring, an entry in the API docs and a row in the table of IMEX ARK methods. Its name follows that of `HOMMEM1`.\n- The docstring of `HOMMEM2b` states how the method differs from `HOMMEM1`, and that of `HOMMEM1` refers to it.\n- The convergence tests include `HOMMEM2b`, with the expected order 2 for the implicit tableau, the explicit tableau and the pair. Unlike that of `HOMMEM1`, the explicit tableau of `HOMMEM2b` is second order also on the linear test problems.\n- The bibliography entry `GTBBS2020` gains its missing author, Peter A. Bosler.\n- The version is 1.2.0, with a NEWS entry.\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-20T01:16:08Z",
+    "deletions": 5,
+    "labels": [
+      {
+        "color": "18d546",
+        "description": "",
+        "id": "LA_kwDOEDQfX88AAAACsi6r2w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-22T19:11:41Z",
+    "number": 469,
+    "title": "feat: add the IMEX ARK algorithm HOMMEM2b"
+  }
+]

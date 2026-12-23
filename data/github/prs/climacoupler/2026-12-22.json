@@ -1,0 +1,52 @@
+[
+  {
+    "additions": 1404,
+    "author": {
+      "id": "MDQ6VXNlcjYwMDQ5ODM3",
+      "is_bot": false,
+      "login": "nefrathenrici",
+      "name": "Nat Efrat-Henrici"
+    },
+    "body": "Updates the AMIP calibration pipeline so we can target full-grid seasonal maps (global mean, spatial pattern, and seasonal cycle together) without collapsing the ensemble or letting large grids drown out scalar terms.\n\n### What changed\n\n- Composable reductions and cleaner date windows: switched `CalibrateConfig` to `[start, stop)` windows (dropping `extend`), added composable per-window reductions and coverage masking in `CalibrationTools`, and allowed multiple observables to share one underlying field.\n- Balanced loss blocks and step sizing: separated observation construction from file IO, added per-block scaling with a matching EKP step-size controller, and floored zero-crossing covariance diagonals to prevent calibration from prioritizing components with near-zero covariance.\n- Lazy data loaders: `CompositeDataLoader` and `default_data_loader()` now construct underlying loaders and resolve artifacts only when a variable from them is requested.\n- Default experiment and runner updates: replaced `son2010_cre_toa.jl` with a 13-month `rsut`, `rlut`, and `pr` calibration, updated `amip_calibration.yml` and Derecho worker/Buildkite settings, added `CALIBRATION_CONFIG` selection and ERA5 initial condition pre-fetching, and skipped non-map observables in bias plots.\n- Docs and tests: updated `CalibrationTools` docs, the calibration README, and unit tests.\n\n### Follow-up\n\n- Keep observations on a fixed, mesh-independent grid and regrid model diagnostics in `observation_map.jl` instead of inferring the grid from `h_elem`.\n- Handle walltime-aware GPU worker replacement in `ClimaCalibrate` so multi-iteration runs do not time out mid-member.\n- Move `EffectiveEntriesController` into `ClimaCalibrate`.",
+    "changedFiles": 19,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-24T23:32:33Z",
+    "deletions": 789,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-22T19:40:46Z",
+    "number": 2243,
+    "title": "Update calibration pipeline with new loss functions"
+  },
+  {
+    "additions": 1422,
+    "author": {
+      "id": "U_kgDOBdh4bA",
+      "is_bot": false,
+      "login": "ph-kev",
+      "name": "Kevin Phan "
+    },
+    "body": "This PR refactors the creation of the bias plots and leaderboard plots and the preprocessing into one struct called `CoupledModelEvaluation`. The code roughly follows\n\n```\nmake_all_plots                          saves all the standard figures\n\u2514\u2500\u2500 make_*                              each saves one figure\n    \u2514\u2500\u2500 plot_*!                         each draws one part of a figure\n        \u2514\u2500\u2500 paired_vars, rmse_variable  the data, cached in CoupledModelEvaluation\n```\n\nFor most users, the typical usage of `CoupledModelEvaluation` looks like\n\n```julia\nimport ClimaCoupler: SimOutput, Plotting\nimport CairoMakie, GeoMakie, Makie, Poppler_jll, Printf  # loads ClimaCouplerMakieExt\n\nmodel_eval = SimOutput.CoupledModelEvaluation(\"output/amip/clima_atmos\"; spinup = 3)\nPlotting.make_all_plots(model_eval, \"plots\")\nSimOutput.write_rmses(joinpath(\"plots\", \"leaderboard_rmse.csv\"), model_eval)\n```\n\nEach `make_*` function saves one figure for the variables in `short_names` and returns it. Variables and seasons with nothing to compare are left out. The `make_*` functions call the `plot_*` functions which allows for custom plots. Unlike the `make_*` functions, a `plot_*!` function throws an error if the variable has nothing to compare.\n\nThe preprocessing is the same as before the result of the preprocessing is cached so multiple plots do not need to redo the preprocessing.\n\nTODO\n\n- [ ] Merge https://github.com/CliMA/ClimaAnalysis.jl/pull/447 and release a new version of ClimaAnalysis",
+    "changedFiles": 20,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-21T19:03:43Z",
+    "deletions": 969,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-22T21:22:39Z",
+    "number": 2291,
+    "title": "Refactor leaderboard plots"
+  }
+]

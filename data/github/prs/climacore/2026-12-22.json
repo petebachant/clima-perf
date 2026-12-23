@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 124,
+    "author": {
+      "id": "U_kgDOChCSqA",
+      "is_bot": false,
+      "login": "imreddyTeja",
+      "name": "Teja Reddy"
+    },
+    "body": "<!-- Provide a clear description of the content -->\nFix constant prop bug in shmem_level_bytes \n\n\nThis was caused by a CUDA context being created in\na generated function. Unfortunately, this still breaks\nthe generated function contract of being a pure function\nbecause it depends on state and has side effects. I do not\nsee any good ways of fixing this though.\n\n\n~~Add a warning when `shmem_level_bytes` is getting baked into a precompile image. Then add a `@noinline`d fallback that runs at runtime.~~\n\nCheck shared memory levels in precompiled code\n\n`shmem_level_bytes` always returns the level as a constant, so the subscopes built from it stay concrete types (the `@noinline`d fallback made them type-unstable in image code). In code compiled into an image (a precompiled package or a system image), it first checks on the host that the current device has the same level, and throws an `ArgumentError` asking to precompile again on this device if it does not. Kernels also call `shmem_level_bytes` but cannot read the device attributes, so they skip the check through a `Base.Experimental.@overlay` of the device method table. This is not `CUDA.@device_override`, which declares the overlay consistent with the host method, and the host method throws where the device method does not.\n\nI don't think it would bite\n- [x] Code follows the [style guidelines](https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/) OR N/A.\n- [x] Unit tests are included OR N/A.\n- [x] Code is exercised in an integration test OR N/A.\n- [x] Documentation has been added/updated OR N/A.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-12T00:28:56Z",
+    "deletions": 6,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-22T21:43:29Z",
+    "number": 2722,
+    "title": "Tr/launch overhea"
+  }
+]

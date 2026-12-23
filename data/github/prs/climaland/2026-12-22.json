@@ -1,0 +1,91 @@
+[
+  {
+    "additions": 276,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "Adds a PAR/NIR contrast and a bulk-temperature dependence to the snow albedo of `ZenithAngleAlbedoModel`, and enables both by default in `toml/default_parameters.toml`.\n\n### Summary\n- **Spectral contrast.** `snow_spectral_albedo_contrast` (`\u03b4_sp \u2208 [0, 1]`, default `0.15`) sets the PAR snow albedo to `min((1 + \u03b4_sp) \u03b1, 1)` and the NIR albedo to `2\u03b1 - \u03b1_PAR`, so the broadband albedo `\u03b1` is their mean (`Snow.snow_albedo_par`, `Snow.snow_albedo_nir`). The split applies in `LandModel`, with and without a lake (`src/integrated/land.jl`, `src/integrated/lake_land_interactions.jl`).\n- **Temperature dependence.** The minimum albedo changes from `alpha_0` to `alpha_0_warm` (default `0.64`) as the bulk snow temperature rises through `snow_albedo_temp_range` (default `1.15 K`) below freezing, with a continuously differentiable transition (`Snow.minimum_snow_albedo`).\n- **Defaults.** `alpha_0` changes from `0.59` to `0.72` and `delta_alpha` from `0.40` to `0.14`. `toml/uncalibrated_parameters.toml` sets `snow_spectral_albedo_contrast = 0` and `alpha_0_warm = alpha_0`, which keeps its albedo unchanged.\n- **Update order.** `Snow.make_update_aux` computes `p.snow.T` before `update_snow_albedo!`, which now reads it.\n- Unit and integrated tests (`test/standalone/Snow/parameterizations.jl`, `test/integrated/land_radiation.jl`, `test/integrated/full_land.jl`), `docs/src/APIs/Snow.md` entries, and a `NEWS.md` entry.\n\nSetting `snow_spectral_albedo_contrast = 0` and `alpha_0_warm = alpha_0` removes both dependencies; with `alpha_0 = 0.59` and `delta_alpha = 0.40`, that reproduces the previous behavior.\n\n### Effect in coupled AMIP\nCoupled `ClimaCoupler.jl` AMIP simulations (`h_elem = 16`, 38-day DJF + JJA runs) with these defaults:\n- Clear-sky reflected SW (`rsutcs`) MSE against CERES decreases by `2.10 W\u00b2/m\u2074` globally (`-1.70 W\u00b2/m\u2074` over snow, improving all 7 sunlit snow region-seasons), with non-snow land essentially unchanged (`+0.09 W\u00b2/m\u2074`).\n- Snow albedo RMSE decreases in all 4 snow regions: Greenland (`-0.033`), Arctic/high-latitude snow >60\u00b0N (`-0.027`), Antarctica (`-0.005`), and mid-latitude snow 30\u201360\u00b0N (`-0.004`).\n",
+    "changedFiles": 11,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-20T16:38:32Z",
+    "deletions": 30,
+    "labels": [
+      {
+        "color": "b60205",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAABqosfKw",
+        "name": "Run long runs"
+      },
+      {
+        "color": "0e8a16",
+        "description": "Run the snowy_land_pmodel long run with prognostic (optimal) LAI",
+        "id": "LA_kwDOGiZe4s8AAAACqaSp9g",
+        "name": "long run opt lai"
+      },
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-22T16:17:20Z",
+    "number": 2026,
+    "title": "Add snow VIS/NIR spectral split and temperature-dependent albedo"
+  },
+  {
+    "additions": 7,
+    "author": {
+      "id": "U_kgDOChCSqA",
+      "is_bot": false,
+      "login": "imreddyTeja",
+      "name": "Teja Reddy"
+    },
+    "body": "Closes #1988\r\nCloses #2007\r\n\r\n## Changes\r\n\r\n**#1988: densities swapped in `soil_Tf_depressed`.** `soil_Tf_depressed(\u03b8_l, \u03b8_i, \u03bd, \u03b8_r, hydrology_cm, _\u03c1_ice, _\u03c1_liq, ...)` takes the ice density first, and `phase_change_source` calls it that way. `EnergyHydrology`'s `make_update_aux` passed `_\u03c1_l, _\u03c1_i` instead. As a result, the cached `p.soil.Tf_depressed` used `\u03c1_l/\u03c1_i * \u03b8_i` in place of `\u03c1_i/\u03c1_l * \u03b8_i` for the total water content. This PR swaps the two arguments.\r\n\r\n**#2007: Float32 K_sat floor.** `soil_vangenuchten_parameters` (Gupta) and `rosetta_soil_vangenuchten_parameters` clamp K_sat from below with `sqrt(eps(FT))`:\r\n- In Float32 that floor is about 3.5e-4 m/s, which is above the Rosetta cap of 5e-5 m/s, so every Rosetta K_sat became 5e-5.\r\n- The floor is also above typical Gupta values (the map's mean is 10^-5.08 \u2248 8e-6 m/s), so those values were raised to it.\r\n\r\nThe floor is now `FT(sqrt(eps(Float64)))` (about 1.5e-8 m/s) for every float type. Float64 results are bit-identical. `k_sat` is only used in operations that are numerically safe for all normal floats.\r\n\r\nThis PR also changes the behavior of `harmonic_mean`. It previously was flooring at a value for Float32 that `hydraulic_conductivity` could be below. \r\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOGiZe4s8AAAABjn0Mpg",
+        "number": 1988,
+        "repository": {
+          "id": "R_kgDOGiZe4g",
+          "name": "ClimaLand.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/ClimaLand.jl/issues/1988"
+      },
+      {
+        "id": "I_kwDOGiZe4s8AAAABmYAjpA",
+        "number": 2007,
+        "repository": {
+          "id": "R_kgDOGiZe4g",
+          "name": "ClimaLand.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/ClimaLand.jl/issues/2007"
+      }
+    ],
+    "createdAt": "2026-12-21T20:15:54Z",
+    "deletions": 4,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-22T17:37:17Z",
+    "number": 2027,
+    "title": "Fix soil Tf_depressed density order and Float32 K_sat floor"
+  }
+]

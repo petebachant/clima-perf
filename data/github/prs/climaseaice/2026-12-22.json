@@ -1,0 +1,52 @@
+[
+  {
+    "additions": 36,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Snow-ice formation (flooding) and the height of the ice base used by `IceWaterThermalEquilibrium`\nboth depend on the density of the water the ice floats in. Both currently use\n`PhaseTransitions.liquid_density` (999.8 kg m\u207b\u00b3, fresh water), so floating ice sits deeper and\nfloods at a smaller snow load than it would in seawater.\n\nThis PR adds an `ocean_density` field to `PhaseTransitions` (default 1026 kg m\u207b\u00b3) and uses it\nfor the flooding freeboard and the ice base height. `liquid_density` keeps its role in the\nliquid's thermodynamic properties.\n\nA new test sets a snow load between the fresh-water and seawater flooding thresholds: the snow\nfloods with `ocean_density = 999.8` and does not flood with the default 1026. The test suite\npasses on CPU and the flooding step passes on GPU.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-10T17:57:09Z",
+    "deletions": 5,
+    "labels": [],
+    "mergedAt": "2026-12-22T20:04:14Z",
+    "number": 236,
+    "title": "Use the seawater density for flooding and the ice base height"
+  },
+  {
+    "additions": 20,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Closes #210.\n\n`ProportionalEvolution` melts concentration at\n\n```\n\u2202t_\u2135 = \u2135 / 2h \u00b7 \u2202t_\ud835\udccb\n```\n\nwhere `\ud835\udccb = \u2135h` is the ice volume per unit area. Hibler (1979) and the MITgcm sea-ice package use\n\n```\n\u2202t_\u2135 = \u2202t_\ud835\udccb / 2h\n```\n\nso the current rule carries an extra factor `\u2135`. The concentration therefore falls `\u2135` times too slowly in partially covered cells, and full-cover cells (`\u2135 = 1`) are unaffected.\n\nThis PR:\n\n- drops the extra `\u2135` in `concentration_thermodynamic_step(::ProportionalEvolution, ...)` and in the closed-form melt coefficient `C\u1d50` of the layered snow-ice solve;\n- updates the formula in `docs/src/physics/layered_snow_ice_implementation.md`;\n- adds a \"Partial concentration melting\" test checking `\u2135\u207a \u2212 \u2135\u207f = (\ud835\udccb\u207a \u2212 \u2135\u207fh\u207f) / 2h\u207f` for both time steppers. The test fails on `main` by exactly a factor `\u2135\u207f`.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOJN11r88AAAABdmWGDw",
+        "number": 210,
+        "repository": {
+          "id": "R_kgDOJN11rw",
+          "name": "ClimaSeaIce.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/ClimaSeaIce.jl/issues/210"
+      }
+    ],
+    "createdAt": "2026-12-15T11:50:04Z",
+    "deletions": 4,
+    "labels": [],
+    "mergedAt": "2026-12-22T21:32:47Z",
+    "number": 237,
+    "title": "Use the Hibler (1979) melt rule in ProportionalEvolution"
+  }
+]

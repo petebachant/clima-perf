@@ -1,0 +1,116 @@
+[
+  {
+    "additions": 2351,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Summary\n\nDepends on CliMA/CloudMicrophysics.jl#882 (`CloudMicrophysics` `0.53.0`). Once `0.53.0` is registered, `.buildkite/Manifest-v1.13.toml` should be refreshed before merge.\n\n- **Strang column splitting (default).** For moist `PrognosticEDMFX` models, `step_column_physics!` splits turbulence\u2013convection from microphysics\u2013sedimentation symmetrically by default (`column_physics_splitting: \"strang\"`, `StrangColumnSplitting()`): for microphysics intervals $h_1, \\dots, h_K$, calls over $h_1/2$, $(h_j + h_{j+1})/2$, and $h_K/2$ ($K + 1$ calls), with duration-weighted surface precipitation fluxes. `column_physics_splitting: \"lie\"` (`LieColumnSplitting()`) selects the sequential schedule ($K$ calls).\n- **Coupled 1-moment updraft conversion.** For `PrognosticEDMFX` with `NonEquilibriumMicrophysics1M`, first-order updraft upwinding, and no finite `microphysics_max_latent_heating_rate`, the implicit updraft cloud-species solve couples cloud formation, autoconversion, same-phase accretion (liquid\u2013rain and ice\u2013snow), cloud liquid freezing, snow deposition/sublimation, the WBF competition of the deposition on cloud ice and snow for the vapor over cloud liquid, and rain evaporation directly to updraft transport via `CloudMicrophysics.MicrophysicsSolvers.prepare_cloud_conversion` and `realize_cloud_conversion`. The cloud source enters the solve in affine form (`source - rate * q`). Threshold autoconversion (`Kessler1M`, `NoSupersaturation`) starts all candidates active and deactivates cells below threshold monotonically until the column active set stabilizes. Post-cloud precipitation transport and handoff run before cloud-budget rescaling and the vapor FCT guard (`\u1da0r_qv`).\n- **Process ownership and fallbacks.** Cloud ice melt, cross-phase collisions (liquid\u2013snow and ice\u2013rain), snow melt, rain\u2013snow accretion, and sedimentation remain in `step_coupled_microphysics_sedimentation!` (via `MS.without_cloud_conversion`) so all ice-to-liquid transfers share its melt-energy bound. With centered updraft upwinding (`edmfx_upwinding: \"none\"`) or a finite `microphysics_max_latent_heating_rate`, the solve couples cloud formation only (`couples_updraft_condensation(atmos)`, `MS.cloud_formation_only`) and the sweep keeps the other sources (`MS.without_cloud_formation`); `couples_updraft_conversion(atmos, params)` selects the full set in both the EDMF solve and the sweep.\n- **Documentation, changelog, and reproducibility.** Updated `docs/src/implicit_solver.md`, `docs/src/prophet_numerics.md`, `docs/src/api.md`, `NEWS.md`, `Project.toml` (`CloudMicrophysics = \"0.53\"`), and bumped `reproducibility_tests/ref_counter.jl` to `501`.\n\n## Effect on AMIP Runs\n\nIn 10-day coupled AMIP runs (`HadISST`, `h_elem = 16`, `79L`, `1M` + `PrognosticEDMFX`, `dt = 360 s`, `dt_physics_substep = 90 s`, `dt_microphysics_substep = 180 s`, Jan + Jul 2010, Days `3\u201310`), Strang splitting with coupled 1M updraft conversion vs sequential Lie (`90/180 s`):\n\n- **Cloud water convergence:** Recovers 86% of global LWP (`+4.23 \u00b1 0.18 g/m\u00b2`), 85% of deep-ascent LWP (`+8.01 \u00b1 0.56 g/m\u00b2`), 76% of marine stratocumulus LWP (`+2.68 \u00b1 0.33 g/m\u00b2`), and 78% of deep-ascent SWP (`+9.71 \u00b1 1.88 g/m\u00b2`) of the `30/30 s \u2212 30/180 s` microphysics-cadence shift.\n- **Radiation:** Reduces deep-ascent `150 hPa` cloud (`\u22126.75 \u00b1 0.92 pp`) and LW CRE (`\u22122.02 \u00b1 0.23 W/m\u00b2`), shifting global `TOA_net` by `\u22121.06 \u00b1 0.09 W/m\u00b2` and lowering global `rlut` MSE (`252.8 \u2192 249.2` Jan, `302.0 \u2192 280.0 W\u00b2/m\u2074` Jul).\n- **Throughput:** `1.59\u20131.60 SYPD` on A100 (`\u221212%` to `\u221214%` vs `1.81\u20131.86 SYPD` Lie `90/180 s`, `3.06\u00d7` faster than `30/30 s` Lie at `0.52 SYPD`).\n\n*(1D `TRMM_LBA` note: pairing `\"strang\"` with coupled updraft conversion matches `1 s` Lie, whereas uncoupled `\"strang\"` over-accumulates `> 7 km` supercooled liquid.)*\n\n*(These runs predate the deposition on cloud ice in the liquid pass of CliMA/CloudMicrophysics.jl#882, which changes mixed-phase updraft results.)*\n\n## Verification\n\nTested locally against `CloudMicrophysics` `0.53.0` (`CliMA/CloudMicrophysics.jl#882`) on Julia `1.13.3`. The Strang tests ran at `da8fd9425` against `c757a372`. The other checks ran at `72f733ee6` against `f69ca57e`, before the liquid pass included the deposition on cloud ice, unless noted:\n\n- `test/prognostic_equations/column_physics_strang_tests.jl`: `217/217` passed (process partition of the coupled solve, Strang/Lie call positions, durations, and weights, column conservation of dry air/water/energy, autoconversion active set, mixed-phase WBF coupling, post-cloud handoff ordering, and `0`-byte CPU allocations for the coupled `step_column_physics!`).\n- `test/config.jl` (`191/191`) and `test/parameterized_tendencies/microphysics/coupled_microphysics_sweep_tests.jl` (`4558/4558`) passed.\n- `test/prognostic_equations/column_physics_step_tests.jl`: `1630/1630` passed at `cb7a3cf27` (before the renaming commit `72f733ee6`).\n- Full-state comparison with `7da55783b` after three `step_column_physics!` calls (first-order updraft upwinding, no latent-heating cap): 2M columns are bit-identical; 1M columns agree to rounding (`1e-13` of the field maximum in `Float64`, `4e-5` in `Float32`). The comparison has not been repeated with `c757a372`, whose deposition on cloud ice changes 1M columns with mixed-phase updrafts.\n- Mixed-phase 3D box A100 CUDA smoke test passed at an earlier head (prior to the final kernel-launch consolidation; `0.0` relative dry-air, water, and energy error; `17.4 ms`/step post-compile). It and the AMIP runs above have not been repeated at `da8fd9425`.\n\n",
+    "changedFiles": 23,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-17T22:07:02Z",
+    "deletions": 693,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-22T02:49:50Z",
+    "number": 5064,
+    "title": "Merged-interior Strang column splitting (default) and coupled 1M updraft conversion"
+  },
+  {
+    "additions": 2138,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "## Why\n\nWith one Newton iteration, the previous solver leaves vertical advection of density and energy effectively explicit. Strong updrafts can then destabilize ARS343 at a 360 s timestep.\n\n`BlockTridiagonalJacobian` is now the default. It solves advection and acoustic\u2013gravity coupling together without forming a dense matrix. Density, energy, and water share one volume-weighted upwind operator, preserving constant specific ratios inside each ARK stage. Post-step transport restores pressure work using the realized mass flux and a bounded upstream estimate of specific pressure work, running the extra energy DSS only over topography. `manual_sparse` remains available and is required for Rosenbrock methods.\n\n## Results\n\n- **Storm checkpoint:** At 360 s, the previous solver failed at step 5. The new solver completed 50/50 dynamics + transport steps with both the original and 25% stronger vertical winds. The affected column\u2019s CFL fell from 2.81 and 3.51 to 0.34.\n- **Standalone AMIP target:** 240/240 steps at 360 s on an A100 (79 levels, `h_elem=16`), **198.3 ms/step, 4.97 simulated years/day** after warmup (measured before unifying the transport block, which removes one tridiagonal field).\n- **CPU:** Original moisture-step temperature tolerances, conservation, 1D and 3D `\u03c7 \u2261 1` consistency, flat and terrain pre-DSS continuity, dense-reference, and zero-allocation checks pass. No ClimaCore changes.\n",
+    "changedFiles": 29,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-19T07:12:17Z",
+    "deletions": 494,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-22T05:43:29Z",
+    "number": 5071,
+    "title": "Add BlockTridiagonalJacobian and make it the default"
+  },
+  {
+    "additions": 19,
+    "author": {
+      "id": "MDQ6VXNlcjExNTk4NDMz",
+      "is_bot": false,
+      "login": "szy21",
+      "name": "Zhaoyi Shen"
+    },
+    "body": "<!--- THESE LINES ARE COMMENTED -->\r\n## Purpose \r\n<!--- One sentence to describe the purpose of this PR, refer to any linked issues:\r\n#14 -- this will link to issue 14\r\nCloses #2 -- this will automatically close issue 2 on PR merge\r\n-->\r\nThe refactor in #4021 dropped the clip that ran before `diffuse_surface_elevation!` and kept only the one after it, so ETOPO bathymetry was diffused into coastal land and the later clip discarded the height it pulled down. At the default `topography_damping_factor = 5` this removed about 13%, 26%, and 65% of the global-mean surface elevation at `h_elem` 30, 16, and 6, and lowered the Andes and Alps by about a quarter at `h_elem = 16`. Restore the clip before the diffusion, which then conserves the elevation integral, and keep the one after it for the small undershoots of the non-monotone spectral-element diffusion.\r\n\r\n<img width=\"3400\" height=\"1860\" alt=\"image\" src=\"https://github.com/user-attachments/assets/103b18ec-b34a-4053-88a0-32cd42cf6701\" />\r\n\r\n\r\n## To-do\r\n<!---  list of proposed tasks in the PR, move to \"Content\" on completion \r\n- Proposed task\r\n-->\r\n\r\n\r\n## Content\r\n<!---  specific tasks that are currently complete \r\n- Solution implemented\r\n-->\r\n\r\n\r\n<!---\r\nReview checklist\r\n\r\nI have:\r\n- followed the codebase contribution guide: https://clima.github.io/ClimateMachine.jl/latest/Contributing/\r\n- followed the style guide: https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/\r\n- followed the documentation policy: https://github.com/CliMA/policies/wiki/Documentation-Policy\r\n- checked that this PR does not duplicate an open PR.\r\n\r\nIn the Content, I have included \r\n- relevant unit tests, and integration tests, \r\n- appropriate docstrings on all functions, structs, and modules, and included relevant documentation.\r\n\r\n-->\r\n\r\n----\r\n- [ ] I have read and checked the items on the review checklist.\r\n",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T05:24:22Z",
+    "deletions": 4,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-22T18:13:43Z",
+    "number": 5074,
+    "title": "Clip Earth bathymetry to sea level before the topography diffusion"
+  },
+  {
+    "additions": 1785,
+    "author": {
+      "id": "MDQ6VXNlcjYwMDQ5ODM3",
+      "is_bot": false,
+      "login": "nefrathenrici",
+      "name": "Nat Efrat-Henrici"
+    },
+    "body": "This PR adds git-tracked summary statistics for reproducibility jobs alongside the existing HDF5 and ref_counter.jl checks, without blocking builds yet. Baselines live on a reproducibility-references branch instead of cluster scratch, updated automatically on merge to main. Changes in the new reproducibility statistics will not block merges yet. Instead of bumping the ref counter on behavior change, developers will add a comment to their PR description `Update-References: <reason>`.\n\n### Changes\n- Record summary statistics as `<job_id>.toml` for every reproducibility job (`reproducibility_tests/reference_statistics.jl`). Captures `mean`, `mean_abs`, `rms`, `min`, `max`, vertical `profile`, and 8 unweighted `projections` on 2D/3D fields\n- Compare each job against `reproducibility-references` at the PR's merge-base with `origin/main` so mid-build merges do not cause false drift. Appends a table of changed results to the Buildkite annotation without blocking the build\n- Publish updated `.toml` baselines to the branch `reproducibility-references` on merge to `main` (`.github/workflows/publish-references.yml`). Pulls from the merged PR's passing Buildkite build, with `FORCE_FULL_CI` on `main` for manual recovery\n- Add `reproducibility_tests/inspect_statistics.jl` to compare two `.toml` files locally with a diff table\n### Follow-up\n- [ ] Watch drift annotations for a bit, then switch to blocking and clean up old repro infra in a follow-up PR",
+    "changedFiles": 11,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOFoZ0Vs8AAAABRpjslQ",
+        "number": 4834,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkzNzc5MTAzNTg=",
+          "name": "ClimaAtmos.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/ClimaAtmos.jl/issues/4834"
+      }
+    ],
+    "createdAt": "2026-12-08T00:21:20Z",
+    "deletions": 7,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-22T23:30:49Z",
+    "number": 5045,
+    "title": "Pilot git-tracked summary statistics for reproducibility tests"
+  }
+]

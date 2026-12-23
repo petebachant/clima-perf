@@ -1,0 +1,63 @@
+[
+  {
+    "additions": 34,
+    "author": {
+      "id": "MDQ6VXNlcjI4Njk0OTgw",
+      "is_bot": false,
+      "login": "gbaraldi",
+      "name": "Gabriel Baraldi"
+    },
+    "body": "`multi_region_construct` collected the results of the regions in a `Vector{Any}`, so for a single return value the compiler only knew that it returns a `MultiRegionObject{<:Tuple}`. This limited inference in the code that uses the result, particularly when building fields on multi-region grids.\n\nThis collects the results in a tuple with one element per region instead, so their types can be inferred. The first regional argument is found by a recursive helper, so that its type is inferred for keyword arguments too.\n\nBuilding the `AtmosphereModel` of a Held\u2013Suarez case in Breeze, on a CPU `YinYangGrid`, including compilation but not package loading or building the grid. Two runs each, with Julia 1.14.0-DEV.2714, `Float32`, and grid size `(135, 45, 20)`:\n\n| Oceananigans | Breeze `main` | Breeze with NumericalEarth/Breeze.jl#1401 |\n|---|---|---|\n| `main` | 19.2 s, 19.2 s | 13.9 s, 13.9 s |\n| this PR | 16.4 s, 16.4 s | 11.5 s, 11.8 s |\n\nOn Julia master (1.15.0-DEV.1326), both PRs together take it from 13.5 s and 13.7 s to 8.2 s in both runs. JLD2 needed a local fix to load there.\n\nLimits:\n\n- A `CenterField` on a multi-region grid is still only partly inferred: the size and offsets of its `StaticStridesOffsetArray` data remain unknown.\n- With several return values, the result can still be only partly inferred if the values of one region have different types.\n- `multi_region_construct` now always visits the regions as `1:N`. All implementations of `regions` in this repository return that, but a custom one that returns another order would see a difference.\n\nThe new test checks inference for positional and keyword regional arguments, for two and six regions of different types, and for two return values. Most of its checks fail on `main`. The multi-region tests pass on a CPU, except for the cubed-sphere files, which I did not run. Nothing was run on a GPU, or with Reactant.\n\nWritten with Claude Code and reviewed with Codex.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-21T22:59:00Z",
+    "deletions": 11,
+    "labels": [],
+    "mergedAt": "2026-12-22T01:25:21Z",
+    "number": 6737,
+    "title": "Infer the results of multi-region construction"
+  },
+  {
+    "additions": 2,
+    "author": {
+      "id": "MDQ6VXNlcjk4MjQyNDQ=",
+      "is_bot": false,
+      "login": "Pangoraw",
+      "name": "Paul Berg"
+    },
+    "body": "On `ReactantState`, WENO weights fell back to `ConvertingDivision{Float32}` because the NVPTX reciprocal intrinsic behind `BackendOptimizedDivision` (`llvm.nvvm.rcp.approx.ftz.f`) crashed Reactant. Reactant now raises that intrinsic, and from 0.2.320 a `raise=false` compile keeps it as `rcp.approx.ftz.f32`. This PR drops the fallback and requires Reactant 0.2.320 in the package and test environments.\n\n## Why\n\n`ConvertingDivision{Float32}` turns each WENO weight division into `inv_fast`, which NVPTX lowers to `rcp.approx.f32` without flush-to-zero. Its SASS surrounds every reciprocal with checks for denormal and very large inputs. A WENO9 kernel has 36 reciprocals, so it executes 12\u201314% more instructions than the same kernel under CUDA, and those kernels are compute-bound.\n\nBreeze.jl model tendency, WENO9 Float32, 256\u00d7256\u00d7128, RTX 5090, median kernel times with Reactant 0.2.320:\n\n| | `ConvertingDivision{Float32}` (current) | `BackendOptimizedDivision` (this PR) |\n|---|---|---|\n| Vanilla CUDA (unchanged) | 1.238 ms | 1.238 ms |\n| Reactant `raise=false` | 1.313 ms | 1.190 ms |\n| Reactant `optimization_passes=:kernelad` | 1.252 ms | 1.129 ms |\n\n## Tests\n\nOn CPU with Reactant 0.2.320:\n- `reactant/tripolar` passes. This is the gradient test that led to the `< 0.2.309` cap in #6581.\n- `reactant/hydrostatic_models` passes.\n- `reactant/correctness`, which compares vanilla Oceananigans against `ReactantState`, passes.\n- With `raise=true` on GPU, the Breeze WENO9 model tendency compiles and runs with `BackendOptimizedDivision`, and its tendencies are finite.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T08:19:14Z",
+    "deletions": 8,
+    "labels": [
+      {
+        "color": "027be0",
+        "description": "all day I dream about MLIR",
+        "id": "LA_kwDOCRy_aM8AAAACXryXMw",
+        "name": "reactant \u2207"
+      }
+    ],
+    "mergedAt": "2026-12-22T11:48:08Z",
+    "number": 6740,
+    "title": "Use BackendOptimizedDivision for WENO weights with Reactant"
+  },
+  {
+    "additions": 8,
+    "author": {
+      "id": "MDQ6VXNlcjk4MjQyNDQ=",
+      "is_bot": false,
+      "login": "Pangoraw",
+      "name": "Paul Berg"
+    },
+    "body": "Reverts CliMA/Oceananigans.jl#6740",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T16:56:47Z",
+    "deletions": 2,
+    "labels": [],
+    "mergedAt": "2026-12-22T18:52:46Z",
+    "number": 6752,
+    "title": "Revert \"Use BackendOptimizedDivision for WENO weights with Reactant\""
+  }
+]
