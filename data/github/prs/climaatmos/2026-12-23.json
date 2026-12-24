@@ -1,0 +1,52 @@
+[
+  {
+    "additions": 1403,
+    "author": {
+      "id": "U_kgDOChCSqA",
+      "is_bot": false,
+      "login": "imreddyTeja",
+      "name": "Teja Reddy"
+    },
+    "body": "This is mostly made by claude. It adds a lot of semi-duplicate code. I chose to do that because:\r\n1. this implementation is worse for CPUs\r\n2. Adding support for the other possible configurations would add even more code.\r\n\r\nIf this is merged, I'll follow up with PRs that reduce duplication.\r\n\r\nImplements item 1 of #5053 (GPU speedup roadmap for spun-up AMIP simulations): the coupled 1-moment microphysics and sedimentation sweep with `PrognosticEDMFX` and SGS quadrature runs one level at a time on GPUs, so that the microphysics steps of a level run with one thread each instead of making the threads of a warp wait for the column with the most quadrature nodes.\r\n\r\n**The sweep is used on CUDA** for `PrognosticEDMFX` with 1M microphysics, SGS quadrature, an unmasked space, and fall speeds that vanish in empty cells. **Other configurations, and CPUs, keep the column sweep.**\r\n\r\n## New dependency\r\n\r\nAtomix.jl becomes a direct dependency, for the atomic counter that Prepare appends through. It is declared in `test/dependencies.jl`. Importing it adds 16 invalidations on Julia 1.10 (2,850 to 2,866, all in dependencies), so the invalidations check fails on this PR.\r\n\r\n## Result\r\n\r\nPerf pipeline: `2026-12-18 04:49:56 UTC\t\u2705 SYPD change (45.00%) is okay (threshold: -1%)`\r\nThe perf pipeline speedup is overstated because it is a non-representative config, and it only times the first 40 steps and does not include diagnostics.\r\n\r\nThe SYPD change seen in normal coarse AMIP was 3.0 -> 3.5. That is around half of the 30%  I expected.\r\n\r\nDay-15 `he16ze79` AMIP state (24,576 columns, 79 levels, `Float32`), one A100, one call of `step_coupled_microphysics_sedimentation!`, median of 15:\r\n\r\n| Sweep | Time |\r\n|---|---|\r\n| Compacted column sweep (the GPU path on `main`) | 66.5 ms |\r\n| Level-by-level sweep (this PR) | 27.8 ms |\r\n\r\nThat is 2.4 times as fast as the compacted sweep it replaces; #5053 measured 60.5 ms to 27.1 ms for its prototype.\r\n\r\nThe results agree with those of the column sweep to rounding error (largest relative differences on this state: 4e-10 in the state, 3e-7 in the surface rain flux, 3e-6 in the rain fall speed), because Commit adds the stepped quadrature nodes of a cell to the sum of its dry nodes, whereas the column sweep adds both in node order. GPU results for this configuration therefore change at that level. `reproducibility_tests/ref_counter.jl` is not changed here.\r\n\r\n## Commits\r\n\r\n1. **Factor the level body of the coupled 1M EDMFX sweep.** A refactor of `sweep_1m.jl`, `cell_step_1m.jl` and `compaction_1m.jl` into the pieces that both sweeps call. The column and compacted sweeps stay bitwise identical to `main` on the GPU state above.\r\n3. **Run the GPU 1M EDMFX sweep with SGS quadrature level by level.** The new `coupled_sweep/worklist_1m.jl`, its workspace in `p.scratch.coupled_1m_worklist`, the choice of sweep in `driver_1m.jl`, and tests.\r\n4. **Name the layouts of the level-by-level 1M sweep.** Clean-ups from a review: what a cell hands to the cell below is written by name, the counter slots, staging rows and status columns have one definition each, and the conditions for building the device workspaces are stated once.\r\n\r\n\r\n\r\n## How it works\r\n\r\nPer level `k`, from the highest active level of the prescan down to the surface:\r\n\r\n1. **Prepare(k)**, one thread per column: fall speeds, precipitation fraction and the quadrature rule. It writes the inputs of each active environment node and of the active updraft cell to staging arrays, and appends their rows to worklists through an atomic counter.\r\n2. **EvalEnv(k)** and **EvalUpdraft(k)**, one thread per worklist entry: `_coupled_step_1m`.\r\n4. **Commit(k)**, one thread per column: the weighted sum of the node results, the update of the state, and the fluxes handed to level `k - 1`.\r\n\r\nThe worklist counts stay on the device; the host reads only the highest active level, once per sweep.\r\n\r\nThe sweep is used on CUDA for `PrognosticEDMFX` with 1M microphysics, SGS quadrature, an unmasked space, and fall speeds that vanish in empty cells. Other configurations, and CPUs, keep the column sweep.\r\n\r\n## Differences from item 1 of #5053\r\n\r\n- **No ClimaCore changes.** The issue proposes two new `DataLayouts` primitives (an atomic append counter and a worklist kernel launcher). Here all four kernels are `ClimaComms.@threaded` loops, and the counter is a small `atomic_fetch_add!` in ClimaAtmos over Atomix.jl, which becomes a direct dependency. ClimaAtmos stays free of CUDA code.\r\n- **No register cap on the kernels.** The issue reports that capping EvalEnv at 128 registers is required for the full speedup. `@threaded` has no register cap, and the measured time with it is no worse than a version that used a capped ClimaCore launcher (27.8 ms against 28.9 ms).\r\n- **Launch size.** Each evaluation kernel is launched with one thread per element of its worklist array, and threads past the count on the device stop at once, rather than a persistent grid.\r\n- **Staging layout.** Each column has 16 fixed staging rows per level and the worklist holds row numbers, instead of packing inputs directly into the worklist. Commit therefore sums a column's nodes in a fixed order without storing index ranges.\r\n- **Commit(k) and Prepare(k - 1) are not fused.** I measured the fusion suggested in the issue, along with stashing Prepare's set-up for Commit, a flattened node enumeration and level-contiguous copies of the inputs; none gave a material speedup, so they are left out.\r\n- **Level loop.** A plain host loop over `k`, not `DataLayouts.foreach_level`, which does not take the levels one after another from the top down on every device.\r\n- **Memory.** The workspace is about 48 MB on `he16ze79` in `Float32`.\r\n\r\n\r\n\r\n",
+    "changedFiles": 15,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-18T03:30:46Z",
+    "deletions": 229,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-23T04:36:07Z",
+    "number": 5067,
+    "title": "Run the GPU 1M EDMFX sweep with SGS quadrature level by level [perf]"
+  },
+  {
+    "additions": 80,
+    "author": {
+      "id": "U_kgDOChCSqA",
+      "is_bot": false,
+      "login": "imreddyTeja",
+      "name": "Teja Reddy"
+    },
+    "body": "Also updates buildkite manifest. Notable pkg updates: CTS 1.1.0 -> 1.2.0\nClimaAnalysis 0.5.25 -> 0.5.26\nNaNStats 0.6 to v1\ngpucompiler to v2.33\n\nThe gpucompiler version upgrade contains the fix to issues [1193](https://github.com/JuliaGPU/GPUCompiler.jl/issues/1193) and [1173)(https://github.com/JuliaGPU/GPUCompiler.jl/issues/1173). This should hopefully improve compilation time.\n\n\n<!---\nReview checklist\n\nI have:\n- followed the codebase contribution guide: https://clima.github.io/ClimateMachine.jl/latest/Contributing/\n- followed the style guide: https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/\n- followed the documentation policy: https://github.com/CliMA/policies/wiki/Documentation-Policy\n- checked that this PR does not duplicate an open PR.\n\nIn the Content, I have included \n- relevant unit tests, and integration tests, \n- appropriate docstrings on all functions, structs, and modules, and included relevant documentation.\n\n-->\n\n----\n- [x] I have read and checked the items on the review checklist.\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-23T17:00:12Z",
+    "deletions": 70,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-23T18:31:47Z",
+    "number": 5076,
+    "title": "Bump patch number to v0.44.1 [perf]"
+  }
+]

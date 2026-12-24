@@ -1,0 +1,196 @@
+[
+  {
+    "additions": 6,
+    "author": {
+      "id": "MDQ6VXNlcjc2NTc0MA==",
+      "is_bot": false,
+      "login": "giordano",
+      "name": "Mos\u00e8 Giordano"
+    },
+    "body": "Same motivation as #6753, but slightly different approach: the Buildkite pipeline always posts the same commit status at the end, and we'll require that one.  Maintainers still need to carefully review PRs from forks to make sure they aren't doing anything malicious.\n\n> Branch protection requires the status `buildkite/oceananigans/pr`, which Buildkite posts only for pull-request builds. Since fork pull requests are built through the branch `ci/pr-<N>` (JuliaCI/buildkite-pr-relay in branch mode), their builds post `buildkite/oceananigans` instead, so they can't be merged without bypassing the required check. A required check can't accept either of two contexts.\n> \n> A build-level notification now reports the result of every build of the pipeline as `Buildkite CI`, which branch protection can require instead: same-repository pull requests and the `ci/pr-<N>` builds of fork pull requests post it alike. Buildkite posts it when the build starts failing and when it finishes, so it needs no token and no GitHub workflow. The name has no `buildkite/` prefix because the pipeline refuses custom statuses with that prefix, which keeps build steps from forging Buildkite's own statuses.",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T17:39:25Z",
+    "deletions": 0,
+    "labels": [],
+    "mergedAt": "2026-12-23T03:58:14Z",
+    "number": 6755,
+    "title": "Report all Buildkite builds under one commit status"
+  },
+  {
+    "additions": 25,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "## Summary\n\nAdds `CUDA` v6 compatibility (needed for `CUDA 6.4.2` / `LLVM.jl` v10 support on the `v0.96` maintenance branch, e.g. for `PRONTOLab/GB-25`) and fixes two regressions introduced between `v0.96.26` and `v0.96.35` so `v0.96.36` is a drop-in patch upgrade for Reactant and `ClimaOcean` `0.5.x`:\n\n1. **`CUDA` v6 compatibility**:\n   - Bump `[compat]` `CUDA = \"5.7, 6\"` and version `0.96.35` \u2192 `0.96.36` in `Project.toml`.\n   - Replace `CUDA.CuArrayStyle` with `GPUArrays.AbstractGPUArrayStyle` in `src/Fields/broadcasting_abstract_fields.jl` (`CUDA 6` no longer forwards `CuArrayStyle` from `CUDACore`).\n   - Use `CUDA.cuSPARSE` / `CUDA.cuFFT` when defined (falling back to `CUDA.CUSPARSE` / `CUDA.CUFFT` on `CUDA 5`) in `src/Solvers` to avoid deprecation warnings on `CUDA 6`.\n2. **Reactant regression from #4509 (`v0.96.27`)**:\n   - Restore `initialization_update_state!(::ReactantModel; kw...) = nothing` in `ext/OceananigansReactantExt/Models.jl` (matching upstream #5093), preventing host-side `update_state!` execution on `ConcreteIFRTArray`s during model construction.\n3. **`ClimaOcean 0.5.x` compatibility regression from #4616 (`v0.96.34`)**:\n   - Restore backward-compatible `vertical_scheme` keyword argument alias on `VectorInvariant` (defaulting `vertical_advection_scheme` to it when provided).\n   - Narrow `WENOVectorInvariant{N}` to also require `vertical_advection_scheme::WENO` so `Base.summary` does not throw a `MethodError` in `weno_order(::Centered)` when `vorticity_scheme` is `WENO` and `vertical_advection_scheme` is `Centered()`.\n\n## Verification\n\n- Verified `PRONTOLab/GB-25` serial and 4-device sharded `baroclinic_instability` correctness tests pass (`rtol=1.49e-8`) with `CUDA 6.4.2` + `LLVM 10` + `Reactant` PR #3989.\n- Verified emitted StableHLO (`before_jit`) and optimized XLA HLO for both serial and sharded `baroclinic_instability` are byte-identical between `v0.96.26` and `v0.96.36`.\n- Verified `ClimaOcean 0.5.11` `data_free_ocean_climate_model_init` model construction and `show` succeed with zero `Oceananigans` deprecation warnings under `--depwarn=yes` on `CUDA 6.4.2`.\n- Verified backward compatibility loading `Oceananigans 0.96.36` + `ClimaOcean 0.5.11` with `CUDA 5.11.3`.",
+    "changedFiles": 9,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T22:13:28Z",
+    "deletions": 12,
+    "labels": [],
+    "mergedAt": "2026-12-23T04:32:06Z",
+    "number": 6758,
+    "title": "v0.96: Add CUDA 6 compat and fix Reactant / ClimaOcean 0.5 regressions (v0.96.36)"
+  },
+  {
+    "additions": 59,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Before each write, `JLD2Writer` opens its file on the main thread to check whether the current iteration is already there. JLD2 reads all links of a group when it opens it, so the check gets slower as the file grows, and with `asynchronous = true` the simulation still waits for it.\n\nThe writer now reads the iterations once, when it starts or appends to a file and when it is restored from a checkpoint, and adds each one after writing it. Existing output is still skipped with the same warnings.\n\nMain-thread time per asynchronous write of five small 3-D fields, on a Lustre file system (CPU, medians of two runs):\n\n| Records in file | Before | After |\n|---|---|---|\n| 100 | 1.2\u20131.5 ms | 0.04\u20130.08 ms |\n| 1000 | 3.7\u20135.8 ms | 0.04\u20130.09 ms |\n| 3000 | 8.1\u20138.5 ms | 0.07\u20130.12 ms |\n\nThe new test picks up from a checkpoint older than the latest output, with and without file splitting, synchronous and asynchronous, with a new and a reused writer. It also passes on the code before this change. The JLD2 writer and checkpointer tests pass on CPU and GPU (GH200).\n\nOne difference: two writers that share one file used to skip each other's iterations with a warning; the second write now raises an error.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T14:52:09Z",
+    "deletions": 16,
+    "labels": [],
+    "mergedAt": "2026-12-23T04:41:56Z",
+    "number": 6750,
+    "title": "Remember written iterations in `JLD2Writer` instead of reopening the file"
+  },
+  {
+    "additions": 80,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Adds an `asynchronous` keyword to `Checkpointer`, matching the one on the other output writers. With `asynchronous = true` the prognostic state is copied to host memory and written to disk on a background task while the simulation continues; the next checkpoint (and the end of `run!`) waits for the previous write. The default is unchanged.\n\nCheckpoints are now also written to `<file>.partial` and renamed when complete, so a job killed during a write no longer leaves a truncated checkpoint that `pickup` would select. This applies to both the synchronous and asynchronous paths.\n\nChanges:\n- `Checkpointer` gains `asynchronous` and `task` fields; the `Base.wait(::Checkpointer) = nothing` override is removed so the generic writer `wait` applies.\n- With `asynchronous = true` the state is `deepcopy`d before the write, since on the CPU `prognostic_state` returns live arrays.\n- `write_checkpoint_file(filepath, state)` writes to a partial file and renames it; `checkpoint(simulation)` waits for the write before returning.\n\nTests (CPU and GPU pass):\n- `test_checkpointer_cleanup` runs with and without `asynchronous`, and checks no `.partial` files remain.\n- New `test_asynchronous_checkpoint_restart`: checkpoint asynchronously at iteration 5 while the model keeps stepping, restart from that file, and check the restarted run matches the original at iteration 10.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T20:19:01Z",
+    "deletions": 21,
+    "labels": [],
+    "mergedAt": "2026-12-23T04:42:24Z",
+    "number": 6757,
+    "title": "Add an `asynchronous` option to `Checkpointer` and never leave partial checkpoint files"
+  },
+  {
+    "additions": 1,
+    "author": {
+      "is_bot": true,
+      "login": "app/dependabot"
+    },
+    "body": "Bumps [JuliaCI/buildkite-pr-relay/.github/workflows/relay.yml](https://github.com/juliaci/buildkite-pr-relay) from 2.1.1 to 2.1.2.\n<details>\n<summary>Release notes</summary>\n<p><em>Sourced from <a href=\"https://github.com/juliaci/buildkite-pr-relay/releases\">JuliaCI/buildkite-pr-relay/.github/workflows/relay.yml's releases</a>.</em></p>\n<blockquote>\n<h2>v2.1.2</h2>\n<h2>What's Changed</h2>\n<ul>\n<li>Refuse clearly when a branch blocks the mirror branch's name by <a href=\"https://github.com/maleadt\"><code>@\u200bmaleadt</code></a> in <a href=\"https://redirect.github.com/JuliaCI/buildkite-pr-relay/pull/1\">JuliaCI/buildkite-pr-relay#1</a></li>\n</ul>\n<h2>New Contributors</h2>\n<ul>\n<li><a href=\"https://github.com/maleadt\"><code>@\u200bmaleadt</code></a> made their first contribution in <a href=\"https://redirect.github.com/JuliaCI/buildkite-pr-relay/pull/1\">JuliaCI/buildkite-pr-relay#1</a></li>\n</ul>\n<p><strong>Full Changelog</strong>: <a href=\"https://github.com/JuliaCI/buildkite-pr-relay/compare/v2.1.1...v2.1.2\">https://github.com/JuliaCI/buildkite-pr-relay/compare/v2.1.1...v2.1.2</a></p>\n</blockquote>\n</details>\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/JuliaCI/buildkite-pr-relay/commit/ceaba4ff3070437f021471feb09331e25f9b6e01\"><code>ceaba4f</code></a> Merge pull request <a href=\"https://redirect.github.com/juliaci/buildkite-pr-relay/issues/1\">#1</a> from JuliaCI/tb/branch-prefix-conflict</li>\n<li><a href=\"https://github.com/JuliaCI/buildkite-pr-relay/commit/63753e3163127896c240f6cd99cc767393205858\"><code>63753e3</code></a> Refuse clearly when a branch blocks the mirror branch's name</li>\n<li>See full diff in <a href=\"https://github.com/juliaci/buildkite-pr-relay/compare/3540b0e1cb2b55836879ab251d02734167928838...ceaba4ff3070437f021471feb09331e25f9b6e01\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=JuliaCI/buildkite-pr-relay/.github/workflows/relay.yml&package-manager=github_actions&previous-version=2.1.1&new-version=2.1.2)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\n\n\n</details>",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-23T09:02:48Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "0366d6",
+        "description": "Pull requests that update a dependency file",
+        "id": "LA_kwDOCRy_aM8AAAABlQJGpw",
+        "name": "dependencies"
+      },
+      {
+        "color": "000000",
+        "description": "Pull requests that update GitHub Actions code",
+        "id": "LA_kwDOCRy_aM8AAAACIAQ4_g",
+        "name": "github_actions"
+      }
+    ],
+    "mergedAt": "2026-12-23T10:24:57Z",
+    "number": 6766,
+    "title": "Bump JuliaCI/buildkite-pr-relay/.github/workflows/relay.yml from 2.1.1 to 2.1.2"
+  },
+  {
+    "additions": 2,
+    "author": {
+      "id": "MDQ6VXNlcjk4MjQyNDQ=",
+      "is_bot": false,
+      "login": "Pangoraw",
+      "name": "Paul Berg"
+    },
+    "body": "Relands #6740, which was reverted in #6752 because it made the Reactant job on GitHub Actions time out. The only difference from #6740 is that it requires Reactant 0.2.322 instead of 0.2.320, in the package and test environments.\n\n## Why it timed out\n\nThe timeout came from the Reactant version bump, not from the WENO change. `test/sharding/lat_lon.jl` compiles with `transpose_propagate=:down`. In Reactant 0.2.320, that enabled a rewrite moving reshapes down past elementwise operations while `reshape_elementwise` moved them back up, so compilation never finished. The model from before #6740 hangs on 0.2.320 in the same way.\n\nEnzymeAD/Enzyme-JAX#4319 fixes this, and Reactant 0.2.322 is the first release to include it.\n\n## Tests\n\nOn CPU, I ran #6740 with Reactant 0.2.321 and a `Reactant_jll` built from Enzyme-JAX main (7ec1b477), which includes the fix:\n- `sharding/lat_lon` passes in about 2 minutes. With the released JLL it was still on its first compilation after 5 minutes.\n- The `reactant` and `sharding` test groups pass (1156 tests).\n\nThis PR's CI is the first full run with the registered 0.2.322. The Makie and GPU tests were not run locally.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-23T13:47:18Z",
+    "deletions": 8,
+    "labels": [
+      {
+        "color": "027be0",
+        "description": "all day I dream about MLIR",
+        "id": "LA_kwDOCRy_aM8AAAACXryXMw",
+        "name": "reactant \u2207"
+      }
+    ],
+    "mergedAt": "2026-12-23T17:48:14Z",
+    "number": 6768,
+    "title": "Reland \"Use BackendOptimizedDivision for WENO weights with Reactant\""
+  },
+  {
+    "additions": 21,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "#6641 made `checkbounds(::StaticStridesOffsetArray, I...)` throw through a new `@noinline throw_ssoa_boundserror(a, I)`. Reactant cannot raise that call, so any kernel that keeps the bounds check of a `StaticStridesOffsetArray` access (a kernel without `@inbounds`, or any kernel under `--check-bounds=yes`) fails to compile when its indices are not known at compile time:\n\n```\nerror: cannot raise op to stablehlo \"llvm.call\"() <{... callee = @julia_throw_ssoa_boundserror_65748 ...\n```\n\nThis PR calls `Base.throw_boundserror(a, I)` instead. Like `throw_ssoa_boundserror`, it takes the indices as one tuple, so the compile-time saving of #6641 is kept (on Julia master `throw_boundserror(A, I)` still takes the tuple). Reactant special-cases `Base.throw_boundserror`.\n\nThe new test in `test/reactant/unit.jl` launches a kernel without `@inbounds` that indexes a field's data at a traced offset, so the bounds check cannot be folded away and reaches Reactant's raising even under `--check-bounds=auto`. It fails without this change with the error above and passes with this change, under both `--check-bounds=auto` and `--check-bounds=yes`. Bounds-checked `StaticStridesOffsetArray` indexing in a CUDA kernel under `--check-bounds=yes` still compiles and runs.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T09:13:51Z",
+    "deletions": 2,
+    "labels": [],
+    "mergedAt": "2026-12-23T19:36:18Z",
+    "number": 6742,
+    "title": "Throw `StaticStridesOffsetArray` bounds errors through `Base.throw_boundserror` so Reactant can raise bounds-checked kernels"
+  },
+  {
+    "additions": 177,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "**Motivation:** XLA's `SpmdPartitioner` sizes every sharded dimension independently to `cld(D, R)` per rank. In Oceananigans on `Distributed(ReactantState())`, fields are stored with halos (`N + 2H`) while stencil kernels compute on the interior (`N`).\n\nWhen a user chooses a rank-divisible interior size `N = R * S` (the standard convention for MPI `Distributed`), interior tensors receive shard stride `cld(N, R) = S` while haloed tensors receive shard stride `cld(N + 2H, R) = S + 1`. At small rank counts (`R <= 2H`), this is unavoidable and shifts boundaries by at most one neighbor. At large rank counts (`R > 2H`, such as 128 ranks on 8,192 TPUs or GPUs), rank `i`'s ownership drifts by up to `R - 1` elements (127 elements, nearly 32x a 4-cell halo), causing XLA to emit wide cross-shard `collective-permute` chains and large temporary `concatenate` buffers that trigger HBM OOM.\n\nChoosing `N = R * S - 2H` (so total haloed length `N + 2H = R * S` is evenly divisible by `R`, as used in PRONTOLab/GB-25 weak-scaling runs such as `67576 = 88 * 768 - 8` and `98288 = 128 * 768 - 16`) eliminates the stride mismatch, keeps haloed fields and regular-grid metrics evenly sharded across all ranks, and avoids TPU `(8, 128)` tile padding spill. On an 8,192-chip Breeze atmosphere simulation (128x128 mesh, halo width 4), switching from 145,408 to 145,400 eliminates the HBM OOM and compiles to 1,190 ms/step.\n\n**Changes:**\n- Add `aligned_sharded_axis_size` and `warn_straddling_sharded_size` in `ext/OceananigansReactantExt/Grids/sharded_grids.jl` (and import `Flat` in `ext/OceananigansReactantExt/Grids/Grids.jl`), called from `LatitudeLongitudeGrid`, `RectilinearGrid`, and `TripolarGrid` on `Distributed{<:ReactantState}`.\n- Account for `extra = 2H` on regular `LatitudeLongitudeGrid`, `RectilinearGrid`, and `CenterFolded` `TripolarGrid`; `extra = 2H + 1` on stretched `LatitudeLongitudeGrid` axes and `FaceFolded` `TripolarGrid` y-axes; and even `Nx` on `TripolarGrid` (returning `nothing` and staying silent if no even aligned size exists, e.g. even `R == extra + 1`).\n- Stay silent when `arch.local_rank > 0` (to avoid duplicate warnings on multi-host runs), `OCEANANIGANS_WARN_SHARD_STRIDE_DRIFT=false` (parsed with `parse(Bool, ...)`, matching `OCEANANIGANS_HOST_STAGED_COMMUNICATION`, and noted in the warning message), `extra <= 0`, `R <= extra` (small test meshes), or `cld(N, R) == cld(N + extra, R)`.\n- Preserve user-requested `size` with zero new public exports (matching `src/DistributedComputations/validate_distributed_configuration.jl`).\n- Add unit tests in `test/reactant/unit.jl` covering `aligned_sharded_axis_size`, `warn_straddling_sharded_size`, grid-level `extra` accounting, and single-device `ShardedDistributed` grid construction.\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-23T05:57:24Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-23T20:45:36Z",
+    "number": 6763,
+    "title": "Warn when `Distributed(ReactantState())` grid sizes straddle XLA SPMD shard strides"
+  },
+  {
+    "additions": 25,
+    "author": {
+      "id": "U_kgDODrTc9g",
+      "is_bot": false,
+      "login": "Crytic35",
+      "name": ""
+    },
+    "body": "Closes #6530\n\n`\u2113\u1d30` is zero in inactive columns, so `compute_average_surface_buoyancy_flux!` was dividing by a zero time scale and filling `J\u1d47` and `J\u02b3` with NaN when there's no active cells map. Now it skips the averaging there, so they just stay at 0.\n\nThe averaging weight is multiplied by zero in inactive columns, which I find with `immersed_inactive_node`. There's also an `ifelse` on `\u2113\u1d30`, since dividing by zero there gives NaN gradients.\n\nI ran the setup from the issue for 10 steps and the NaNs in inactive columns are gone. The fluxes, tracers and velocities in active columns are exactly the same as before, in Float64 and Float32. I also added a test for it.\n\nI've only run this on CPU, so I haven't checked the Reactant/Enzyme side in a full model. @GodotMisogi it would be great if you could try it on your setup!\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABfg1NQA",
+        "number": 6530,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6530"
+      }
+    ],
+    "createdAt": "2026-12-21T16:00:59Z",
+    "deletions": 3,
+    "labels": [],
+    "mergedAt": "2026-12-23T22:00:58Z",
+    "number": 6736,
+    "title": "Keep CATKE surface buoyancy fluxes finite in inactive columns"
+  }
+]
