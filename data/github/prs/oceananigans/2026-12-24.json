@@ -1,0 +1,354 @@
+[
+  {
+    "additions": 236,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Closes #6472.\n\n## Problem\n\n`HorizontalScalarDiffusivity` is not dissipative on a `PartialCellBottom` grid (#6472). Where \u0394z varies laterally, some\nvelocity fields gain kinetic energy from the viscous term. The operator is stable, but energy is not monotone. The same\nhappens with z-star (`MutableVerticalDiscretization`) under a free surface that varies laterally.\n\n## Mechanism\n\nThe stresses are `\u03c4\u1d64\u2093 = \u03c4\u1d65\u1d67 = -\u03bd \u03b4` and `\u03c4\u1d64\u1d67 = -\u03c4\u1d65\u2093 = \u03bd \u03b6`. The divergence `div_xy\u1d9c\u1d9c\u1d9c` is thickness-weighted:\n\n    \u03b4 = V\u207b\u00b9\u1d9c\u1d9c\u1d9c [ \u03b4x(\u0394y \u0394z\u1da0\u1d9c\u1d9c u) + \u03b4y(\u0394x \u0394z\u1d9c\u1da0\u1d9c v) ],\n\nwhile the outer divergence `\u2202\u2c7c\u03c4\u2081\u2c7c = V\u207b\u00b9\u1da0\u1d9c\u1d9c [ \u03b4x(\u0394y \u0394z\u1d9c\u1d9c\u1d9c \u03c4\u1d64\u2093) + \u03b4y(\u0394x \u0394z\u1da0\u1da0\u1d9c \u03c4\u1d64\u1d67) ]` multiplies `\u03b4` by `\u0394z\u1d9c\u1d9c\u1d9c`. After\nsummation by parts, the two sides pair `\u0394z\u1d9c\u1d9c\u1d9c \u03b4x(u)` with `\u03b4x(\u0394z\u1da0\u1d9c\u1d9c u)`. These agree only when \u0394z is laterally\nuniform, so `diag(V) A` is not symmetric. The vorticity term, `\u03b6\u2083\u1da0\u1da0\u1d9c = \u0393 / Az` paired with `\u0394z\u1da0\u1da0\u1d9c` areas, is\nalready consistent.\n\n## Fix\n\nThis applies to the Laplacian what #6451 did for the biharmonic operator. On every grid, the viscous operator is `\u03bd L(u)`, with `L` the thickness-weighted vector Laplacian that #6451 introduced as the inner\noperator of the biharmonic viscosity:\n\n    L(u) = V\u207b\u00b9 [ \u2207(Az h \u03b4) \u2212 \u1e91 \u00d7 \u2207(Az \u0394z\u1da0\u1da0\u1d9c \u03b6) ],    h = min(\u0394z\u1da0\u1d9c\u1d9c(i), \u0394z\u1da0\u1d9c\u1d9c(i+1), \u0394z\u1d9c\u1da0\u1d9c(j), \u0394z\u1d9c\u1da0\u1d9c(j+1)),\n\nwhere \u03b4 and \u03b6 are the unweighted horizontal divergence and vorticity, and h is the thickness of the cell's thinnest face.\n\n* `L` is symmetric and negative semi-definite in the volume-weighted inner product for any \u0394z, so\n  `\u03a3 V u\u00b7(\u03bd L u) = \u2212\u03bd \u03a3 (Az h \u03b4\u00b2 + Az \u0394z\u1da0\u1da0\u1d9c \u03b6\u00b2) \u2264 0`.\n* Every stress is at most as thick as the faces it acts on, so the spectral radius is no larger than over a flat bottom.\n* The vorticity is zero on peripheral nodes (free slip), as in #6451.\n\nOnly the divergence stress changes: the generic `\u03bdh_\u03b4\u1d9c\u1d9c\u1d9c` is now `\u03bdh h \u0394z\u207b\u00b9\u1d9c\u1d9c\u1d9c \u03b4` instead of `\u03bdh div_xy\u1d9c\u1d9c\u1d9c`, and there\nis no grid-specific method. Where \u0394z is laterally uniform, `h = \u0394z\u1d9c\u1d9c\u1d9c`, and this is the same operator up to round-off.\nThe vorticity stress needs no change, because `conditional_flux_ffc` already zeroes it at immersed boundaries.\n\nThe partial-cell helpers from #6451 become operators, as suggested in review:\n\n* `\u0394z\u1d50\u2071\u207f\u1d9c\u1d9c\u1d9c` \u2192 `Operators.min_face_\u0394z\u1d9c\u1d9c\u1d9c`, with methods for `XFlatGrid`, `YFlatGrid` and `XYFlatGrid`\n* `Operators.horizontal_divergence\u1d9c\u1d9c\u1d9c`, the divergence without thickness weighting\n* `free_slip_vorticity\u1da0\u1da0\u1d9c` \u2192 `Operators.free_slip_vorticity\u1da0\u1da0\u1d9c`, unchanged\n\nThe biharmonic operator still dispatches on `PCBIBG`: its generic path is a different operator (a component-wise\nLaplacian, and a vector-invariant variant with cubed-sphere corner terms), so it is unchanged.\n\n**Divergence damping is fixed too.** `HorizontalDivergenceScalarDiffusivity` uses the same centre stress, `\u03bdh_\u03b4\u1d9c\u1d9c\u1d9c`.\nIt was also non-dissipative with partial cells, at up to +12 \u03bd/\u0394\u00b2, and with z-star, and it is now `\u03bd V\u207b\u00b9 \u2207(Az h \u03b4)`, which is\nsymmetric and negative semi-definite as well.\n\n## Results\n\nThese come from the operator check of #6451 on an 8 \u00d7 8 \u00d7 1 grid, using `PartialCellBottom` over random depths from 5 m\nto 4000 m with `minimum_fractional_cell_height = 1e-3`. Units are \u03bd/\u0394\u00b2.\n\n| `HorizontalScalarDiffusivity` | growth rate `main` | growth rate this PR | spectral radius `main` | spectral radius this PR | flat bottom |\n|---|---|---|---|---|---|\n| periodic | **+9.31** | \u22121e\u221216 (round-off) | 8.00 | 6.37 | 8.00 |\n| periodic, with land | **+3.99** | +1e\u221215 (round-off) | 6.85 | 5.68 | 8.00 |\n| bounded | **+9.27** | \u22122.4e\u22122 | 7.70 | 5.99 | 7.70 |\n| bounded, with land | **+2.81** | \u22129e\u221216 (round-off) | 6.37 | 5.01 | 7.70 |\n\n| `HorizontalDivergenceScalarDiffusivity` | growth rate `main` | growth rate this PR |\n|---|---|---|\n| periodic | **+12.0** | +5e\u221215 (round-off) |\n| periodic, with land | **+5.14** | +2e\u221215 (round-off) |\n| bounded | **+11.7** | +4e\u221215 (round-off) |\n| bounded, with land | **+5.12** | +1e\u221215 (round-off) |\n\n### z-star\n\nOn an 8 \u00d7 8 \u00d7 2 `RectilinearGrid` with `MutableVerticalDiscretization` and a random free surface of up to \u00b10.3 of the\ndepth, in units of \u03bd/\u0394\u00b2:\n\n| | growth rate `main` | growth rate this PR | spectral radius `main` | spectral radius this PR |\n|---|---|---|---|---|\n| Laplacian, periodic | **+1.0e\u22122** | +2e\u221215 (round-off) | 8.07 | 8.09 |\n| Laplacian, bounded | \u22120.30 | \u22120.26 | 7.74 | 7.77 |\n| divergence damping, periodic | **+3.2e\u22122** | +8e\u221215 (round-off) | 8.00 | 7.26 |\n| divergence damping, bounded | **+2.7e\u22122** | +7e\u221215 (round-off) | 7.70 | 7.01 |\n\nz-star face thicknesses are not the minimum of their neighbouring cells, so the flat-bottom bound on the spectral\nradius is not guaranteed there; the Laplacian's grows by 0.3%.\n\n### What changes and what does not\n\n* **Grids where \u0394z is laterally uniform** (static grids, `GridFittedBottom`, and so on): the same operator, but no\n  longer bitwise identical. Growth rates and spectral radii on `RectilinearGrid` and `LatitudeLongitudeGrid` are\n  unchanged, and the hydrostatic regression test (`HorizontalScalarDiffusivity` on a `LatitudeLongitudeGrid`) passes\n  against the stored data.\n* **`PartialCellBottom` with uniform \u0394z**: identical to round-off on a periodic grid (tested). On a `Bounded` grid, the\n  growth rate and spectral radius are unchanged too (\u22120.304 and 7.70 \u03bd/\u0394\u00b2, as without partial cells).\n* **Curvilinear grids**: as in #6451, the flux-form outer divergence is not exactly self-adjoint where the metrics differ\n  between cell centres and faces. On an 8 \u00d7 8 `LatitudeLongitudeGrid` with partial cells and land, the growth rate\n  drops from 0.40 to 2.5e\u22125 of the spectral radius.\n\n## Tests\n\nAs suggested in https://github.com/CliMA/Oceananigans.jl/pull/6451#issuecomment-6692176887, the tests of #6451 are\ngeneralized rather than duplicated. `test/turbulence_closures/biharmonic_partial_cells.jl` becomes\n`horizontal_viscosity_partial_cells.jl`. The helpers that build the viscous operator as a matrix and compute its growth\nrate and spectral radius already work for any closure whose stresses are linear in `(u, v)`, so only their names and\ncomments change: `biharmonic_growth_rate_and_spectral_radius` becomes `viscous_growth_rate_and_spectral_radius`, and\n`biharmonic_damping_of_random_velocities` takes the closure. Every test set now runs for each of\n\n```julia\nhorizontal_viscosities = ((\"Laplacian\",          HorizontalScalarDiffusivity,           2),\n                          (\"divergence damping\", HorizontalDivergenceScalarDiffusivity, 2),\n                          (\"biharmonic\",         HorizontalScalarBiharmonicDiffusivity, 4))\n```\n\nwith rates in units of `\u03bd / \u0394^order`. Covering another closure, or a follow-up fix, takes one more entry in this list.\nA new test set checks dissipation with z-star over a random free surface, for each closure.\n\nOn `main`, 12 of the 63 tests fail: the dissipation inequality for the Laplacian and divergence damping in all four\npartial-cell configurations and in three of the four z-star ones, and the random-velocity test for divergence damping.\nWith this PR, all 63 pass.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n\n\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABdFREpA",
+        "number": 6472,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6472"
+      }
+    ],
+    "createdAt": "2026-11-06T20:40:57Z",
+    "deletions": 201,
+    "labels": [
+      {
+        "color": "4682b4",
+        "description": "So things don't blow up and boil the lobsters alive",
+        "id": "MDU6TGFiZWwxMjM4MDQ4NDUw",
+        "name": "numerics \ud83e\uddee"
+      },
+      {
+        "color": "6575E6",
+        "description": "runs preconfigured benchamarks and spits out timing",
+        "id": "LA_kwDOCRy_aM8AAAAB-rZ-Sg",
+        "name": "benchmark performance"
+      }
+    ],
+    "mergedAt": "2026-12-24T02:51:57Z",
+    "number": 6474,
+    "title": "Make horizontal Laplacian viscosity dissipative where \u0394z varies laterally"
+  },
+  {
+    "additions": 33,
+    "author": {
+      "id": "U_kgDOCzaF3w",
+      "is_bot": false,
+      "login": "dkytezab",
+      "name": ""
+    },
+    "body": "Closes #6636.\n\nComputing the average of a field on `ReactantState` outside a compiled program failed on a GPU with \"Scalar indexing is disallowed\": `average!` ends with `interior(avg) ./= volume`, and a broadcast into that `SubArray` falls back to Base's `copyto!`, which indexes the device array element by element.\n\n## Change\n\nOne method in `ext/OceananigansReactantExt/Fields.jl`, for any averaged field on a Reactant grid. It divides the parent array, which Reactant broadcasts:\n\n```julia\nfunction Oceananigans.AbstractOperations.average!(avg::ReactantField{<:Any, <:Any, <:Any, <:Average}, operand)\n    sum!(avg, operand)\n    volume = avg.operand.type.volume\n    volume isa ScannedComputedField && compute!(volume)\n    parent(avg) ./= volume isa Field ? parent(volume) : volume\n    fill_halo_regions!(avg)\n    return avg\nend\n```\n\n- Nothing changes on `CPU` or `GPU`: the core `average!` is untouched.\n- It covers both kinds of volume: a number (regular directions) and a field (a stretched direction).\n- The halos are divided too. When the volume is a field its halos are zero, so the average's halos would be NaN; they are filled after the division.\n- The same method runs inside a compiled program, where the broadcast is traced.\n\nA test in `test/reactant/unit.jl` compares eager averages on `ReactantState` with `CPU` on a vertically stretched grid (horizontal, vertical and total averages) and checks that no halo is left non-finite.\n\n## Verification\n\nOn an A100 with Oceananigans 0.118.3, with `average!` overridden at run time by the method above:\n\n| On `ReactantState` | Before | After |\n|---|---|---|\n| Eager `Field(Average(c, dims = (1, 2)))`, number volume | fails, scalar indexing | equal to the CPU result |\n| Eager `Field(Average(c, dims = 3))` on a stretched grid, field volume | not run before the change | equal to the CPU result, halos finite |\n| Eager `Field(Average(c))` on a stretched grid, field volume | not run before the change | equal to the CPU result, halos finite |\n| Breeze `AtmosphereModel`, compressible split-explicit, with a `SubsidenceForcing` | fails | constructs (checked with the earlier number-only form of the division) |\n| Breeze `AtmosphereModel`, anelastic, with a `SubsidenceForcing` | fails | constructs (same) |\n\nCaveats:\n\n- The A100 runs applied the method as an override of the generic `average!`, not through the extension in this diff. The body is the same; the dispatch in this PR has only been exercised by CI.\n- The new test cannot catch the original failure in CI on a CPU: there the eager average does not error even without this change. It checks the values and the halos.\n- Not checked: the average computed inside a compiled program with this method.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABkY1zcQ",
+        "number": 6636,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6636"
+      }
+    ],
+    "createdAt": "2026-12-02T04:25:36Z",
+    "deletions": 2,
+    "labels": [
+      {
+        "color": "027be0",
+        "description": "all day I dream about MLIR",
+        "id": "LA_kwDOCRy_aM8AAAACXryXMw",
+        "name": "reactant \u2207"
+      }
+    ],
+    "mergedAt": "2026-12-24T04:12:17Z",
+    "number": 6637,
+    "title": "Reactant: an eager average of a field divides its sum over the whole array"
+  },
+  {
+    "additions": 91,
+    "author": {
+      "id": "MDQ6VXNlcjMzNDg5MDA=",
+      "is_bot": false,
+      "login": "yinwenbin",
+      "name": "\u5c39\u6587\u5f6c"
+    },
+    "body": "Fixes #6723.\n\nVertical velocity differences next to immersed topographic steps can include a zero normal velocity at a peripheral node, producing nonzero shear even when velocities are vertically uniform at interior nodes.\n\nThis PR excludes the contribution from immersed peripheral velocity differences in the shared shear calculation used by CATKE and k-\u03b5. It applies the same treatment to both face-centered and cell-centered shear estimates while retaining the existing interpolation weights, and leaves non-immersed grids unchanged.\n\nThe shear-production and energy-budget changes in #6522 are outside the scope of this PR.\n\n### Tests\n\nTested on Julia 1.11.9, CPU, against main at `40f4b2e`.\n\n- Added regression tests for x- and y-oriented steps, both orientations, flat-bottom controls, and nonzero interior shear. All 68 assertions pass after the fix.\n- The k-\u03b5 shear-number smoke test passes both assertions.\n- The existing CATKE penetrative-radiation test body passes all 30 assertions with a CPU-only test prelude.\n- Verified that the new test is automatically discovered by the existing default and Buildkite CPU test selection logic. The full CI suite has not been run locally.\n\nAI assistance was used to draft the implementation and tests and to perform the local verification.",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABqDW__g",
+        "number": 6723,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6723"
+      }
+    ],
+    "createdAt": "2026-12-24T01:41:13Z",
+    "deletions": 5,
+    "labels": [],
+    "mergedAt": "2026-12-24T05:22:31Z",
+    "number": 6780,
+    "title": "Exclude immersed peripheral velocity differences from TKE shear diagnostics"
+  },
+  {
+    "additions": 84,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "## Summary\n\nIn the vector-invariant form, energy-conserving vertical advection should exchange kinetic energy with the kinetic energy gradient exactly: for a non-divergent flow with no flux through the top and bottom, their total work should vanish. That only happens when neighbouring levels have equal thickness.\n\nThe current term is \u2111z(\u2111x(Az w) \u2202z u) / Az. Weighted by the cell volume V = Az \u0394z, each face contribution carries the ratio \u0394z\u1d9c / \u0394z\u1da0 of the cell thickness to the face spacing. The resulting sum does not telescope against the kinetic energy gradient. So the two terms do net work on vertically stretched grids and in partial cells.\n\nThis PR computes the term as\n\n```julia\n\u2111z(\u2111x(Az w) \u03b4z u) / (\u0394x Ax)\n```\n\nThen \u03a3 \u0394x Ax u \ud835\udc9c\u1dbb telescopes into \u03a3 Az w \u03b4z(u\u00b2 / 2), which the kinetic energy gradient cancels through continuity for any \u0394z. \u0394x Ax is the energy weight under which the kinetic energy gradient \u03b4x K / \u0394x cancels. It equals V on rectilinear grids, but not on latitude-longitude grids, where Az \u2260 \u0394x \u0394y. With uniform \u0394z the two forms are identical up to round-off. Results with the default `VectorInvariant()` therefore change on stretched, partial-cell and latitude-longitude grids; `WENOVectorInvariant()` uses WENO for vertical advection and is not affected. This changes two lines in `src/Advection/vector_invariant_advection.jl` (plus two imports) and removes two helper functions that are no longer used.\n\n## Test\n\nRelative work \u03a3 V u\u00b7F / \u03a3 |V u\u00b7F| of the vertical advection plus the kinetic energy gradient, for a three-dimensionally non-divergent flow whose w vanishes at the top and bottom:\n\n| grid | before | after |\n|---|---|---|\n| uniform \u0394z | 2e\u221218 | 3e\u221218 |\n| stretched z, \u0394z from 400 m to 1500 m | \u22129.7e\u22124 | \u22121.5e\u221217 |\n| `PartialCellBottom` | \u22121.1e\u22123 | \u22125.5e\u221217 |\n| z-star, \u03c3 \u2208 [0.6, 1.4] | \u22123e\u221218 | \u22127e\u221218 |\n| latitude-longitude | 5.2e\u22128 | \u22121.3e\u221217 |\n| latitude-longitude + `PartialCellBottom` | 1.3e\u22127 | \u22128.7e\u221217 |\n\nA new testset in `test/unit/vector_invariant_vertical_flux.jl` covers the uniform, stretched, partial-cell, latitude-longitude and latitude-longitude partial-cell grids. It checks that the combined work is at round-off. It also checks that the vertical term alone does work, so the cancellation is not trivial.\n\nThe following tests pass:\n- On CPU: `unit/vector_invariant_vertical_flux`, `hydrostatic_free_surface/models`, `hydrostatic_free_surface/vertical_vorticity`, `hydrostatic_free_surface/immersed_boundaries` and `regression/hydrostatic`. The regression test uses uniform \u0394z, so the reference data is unchanged.\n- On GPU: `hydrostatic_free_surface/vertical_vorticity` and `hydrostatic_free_surface/immersed_boundaries`.\n\nThe \u0394x Ax weighting for latitude-longitude grids was added afterwards and is tested on CPU with `unit/vector_invariant_vertical_flux`.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-29T08:10:05Z",
+    "deletions": 22,
+    "labels": [],
+    "mergedAt": "2026-12-24T06:59:29Z",
+    "number": 6613,
+    "title": "Make energy-conserving vertical advection cancel the kinetic energy gradient for any \u0394z"
+  },
+  {
+    "additions": 95,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "On restart, `initialize!(sim)` calls `update_state!(model)`, which on a z\u2605 grid recomputes the grid velocity `\u2202t_\u03c3` from the current free-surface forcing `F\u03b7`. A coupled model often updates `F\u03b7` (a freshwater flux, say) between the checkpointed step and the restart. The restarted run then starts from a `\u2202t_\u03c3` that the original run never used, and drifts away from an uninterrupted run.\n\nThis PR:\n\n- checkpoints `\u2202t_\u03c3` with the other z\u2605 state and always restores it from there. z\u2605 checkpoints written before this PR don't contain it, so they will no longer restore;\n- adds a hook `update_restored_state!(model)`, which `initialize!(sim)` calls instead of `update_state!` when the model was restored from a checkpoint. The fallback is `update_state!(model)`, so nothing changes for other models;\n- for `HydrostaticFreeSurfaceModel`, `update_restored_state!` runs `update_state!` without recomputing the grid velocity. `update_vertical_velocities!` takes a `vertical_coordinate` keyword for this, where `nothing` leaves `\u2202t_\u03c3` as it is.\n\nThe new test in `test/simulation/checkpointer.jl` runs a z\u2605 model whose `F\u03b7` is changed by a callback at every iteration. It checkpoints at iteration 5, restarts and runs to 10. The restarted run matches an uninterrupted one exactly (`==`), for `QuasiAdamsBashforth2` and `SplitRungeKutta3`. On `main` the same test fails.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n\n",
+    "changedFiles": 9,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-03T20:33:54Z",
+    "deletions": 14,
+    "labels": [],
+    "mergedAt": "2026-12-24T11:44:39Z",
+    "number": 6653,
+    "title": "Restore the z\u2605 grid velocity on restart instead of recomputing it"
+  },
+  {
+    "additions": 1,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Patch release with the fixes and options merged since 0.120.1, including:\n\n- StaticStridesOffsetArray bounds errors now go through `Base.throw_boundserror`, so bounds-checked kernels compile under Reactant (#6742)\n- `asynchronous` option for `Checkpointer`, and no partial checkpoint files (#6757)\n- `JLD2Writer` remembers written iterations instead of reopening the file (#6750)\n- Reactant + MPI support (#6541) and a warning for grid sizes that straddle XLA SPMD shard strides (#6763)\n- `BackendOptimizedDivision` for WENO weights with Reactant (#6768)\n- Restore `simulation.\u0394t` on pickup with a `TimeStepWizard` (#6682)\n- Multi-region grid fixes (#6734, #6737)\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-23T21:02:58Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-24T12:20:29Z",
+    "number": 6774,
+    "title": "Bump to 0.120.2"
+  },
+  {
+    "additions": 80,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "On GPUs, every write currently allocates a new host array for each output, copies the field in its own precision, and converts to `array_type` on the host. This PR changes `fetch_and_convert_output` so that:\n\n- each writer keeps one host array per output and refills it at every write;\n- conversion to a smaller element type (for example `Float64` fields to `Array{Float32}`) happens on the GPU before the copy, so less data is transferred.\n\nReusing the arrays is safe with `asynchronous = true` because `write_output!` waits for the previous write before it fetches new output. Output on the CPU is unchanged.\n\nThe host memory for one snapshot of the outputs is now kept between writes, instead of being allocated and freed each time. The GPU conversion needs a temporary array the size of one output in the target precision.\n\nTime to fetch five 3-D fields to the host on a GH200 (medians):\n\n| `array_type` | Before | After |\n|---|---|---|\n| `Array{Float32}` | 28.5 ms | 2.1 ms |\n| `Array{Float64}` | 13.6 ms | 1.5 ms |\n\nThe JLD2, NetCDF and Zarr writer tests pass on CPU and GPU (GH200).\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 10,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T14:52:07Z",
+    "deletions": 4,
+    "labels": [],
+    "mergedAt": "2026-12-24T13:45:51Z",
+    "number": 6749,
+    "title": "Reuse host arrays when fetching output from the GPU"
+  },
+  {
+    "additions": 84,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "`IsopycnalSkewSymmetricDiffusivity` evaluates buoyancy gradients at several neighboring points for every tracer flux (8 triad slopes per face). With TEOS-10, that means re-evaluating the equation of state ~40 times per face, per tracer, per RK stage. CATKE's mixing length and stability functions likewise evaluate `\u2202z_b` at several neighboring points. `BuoyancyForce(grid, formulation; materialize_gradients=true)` already exists to precompute the gradients once per time step, but it is off by default and easy to miss. #6495 switched it on inside the `HydrostaticFreeSurfaceModel` constructor with an inline closure check; this PR replaces that check with a closure trait so that closures declare the need themselves and `NonhydrostaticModel` gets the same behavior.\n\nThis PR adds a closure trait, `materialize_buoyancy_gradients(closure)`, which the `HydrostaticFreeSurfaceModel` and `NonhydrostaticModel` constructors use when they materialize the buoyancy:\n\n- `true` for `IsopycnalSkewSymmetricDiffusivity`, `CATKEVerticalDiffusivity` and `TKEDissipationVerticalDiffusivity` (and vectors of each), and for any closure tuple containing one (the same set as #6495)\n- `false` otherwise\n- an explicitly constructed `BuoyancyForce` is left as given, so users can still opt out\n\n**Motivation.** In a GYRE benchmark against NEMO 5.0.2 (CPU, one thread, 362 \u00d7 242 \u00d7 31, TEOS-10, CATKE + isopycnal diffusion), isopycnal diffusion was ~80% of the time step, and the tracer tendency kernel took 5.1 of 7.6 s/step. With a linear equation of state the isopycnal cost dropped from 2.44 to 0.08 s/step, pointing at repeated EOS evaluations. Timings with this change are in progress.\n\nA new test checks the trait, that the gradients are materialized only when one of these closures is present, that an explicit `BuoyancyForce` is respected, and that materialized and inline gradients give the same solution after a few steps.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 10,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-12T13:32:07Z",
+    "deletions": 9,
+    "labels": [
+      {
+        "color": "7ee23f",
+        "description": "So we can get the wrong answer even faster",
+        "id": "MDU6TGFiZWwxMjI2NzM1NDk1",
+        "name": "performance \ud83c\udfcd\ufe0f"
+      },
+      {
+        "color": "6575E6",
+        "description": "runs preconfigured benchamarks and spits out timing",
+        "id": "LA_kwDOCRy_aM8AAAAB-rZ-Sg",
+        "name": "benchmark performance"
+      }
+    ],
+    "mergedAt": "2026-12-24T14:01:04Z",
+    "number": 6496,
+    "title": "Materialize buoyancy gradients automatically for isopycnal diffusion and CATKE"
+  },
+  {
+    "additions": 51,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "On distributed grids with `MutableVerticalDiscretization`, the z\u2605 chain-rule term of the horizontal pressure gradient differentiates the hydrostatic pressure in `z`. At `k = 1` and `k = Nz` it reads `pHY\u2032[i, j, 0]` and `pHY\u2032[i, j, Nz + 1]`. In the horizontal halo columns these vertical halo points are never filled, because the local halo fill leaves out the corners of distributed grids. Neighbouring ranks therefore see different values at the seam, and a distributed run no longer matches the serial one. This only happens when the buoyancy varies horizontally and the free surface is not flat.\n\nThis PR copies the first and last interior values into the vertical halos in `_update_hydrostatic_pressure!`. That kernel already runs over the halo columns, and the immersed-top version of the kernel already does the same thing.\n\nIt also turns the `MutableVerticalDiscretization` case of `test/mpi/hydrostatic_model.jl` back on. That case had been disabled with a TODO because the distributed and serial solutions did not match. The solid-body-rotation test now starts with a stratified buoyancy field that varies horizontally (`b = z + 0.1 sind(\u03bb)`). With `b = 0`, which is what the test used before, the bug does not show up.\n\nTested on CPU with 4 ranks in the (4, 1), (1, 4) and (2, 2) layouts. All three layouts pass with the fix. Without it, the z\u2605 case fails 21\u201325 of its 60 checks on each rank.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T09:13:14Z",
+    "deletions": 6,
+    "labels": [
+      {
+        "color": "22d123",
+        "description": "Select this label to run the Distributed Buildkite tests",
+        "id": "LA_kwDOCRy_aM8AAAACrtl4lA",
+        "name": "Launch Distributed Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-24T16:51:42Z",
+    "number": 6741,
+    "title": "Fill the vertical halos of the hydrostatic pressure in every column for distributed z\u2605"
+  },
+  {
+    "additions": 23,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "`fts[Time(t)]` between two stored times builds the interpolated field with the default boundary conditions\ninstead of those of the series. The halos of the result can then differ from the series' own: a series with,\nfor example, `west = ValueBoundaryCondition(0)` returns a field whose halos are filled as no-flux. When `t` falls\nexactly on a stored time, the same call returns `fts[n]`, which carries the series' boundary conditions, so the\nresult depended on whether `t` was a stored time.\n\nThe defaults can also fail outright. On a non-distributed grid with `TwoSided{Connected, Connected}` topology\n(for example a rank-local copy of a distributed grid), the default boundary condition on the connected sides is\n`MultiRegionCommunicationBoundaryCondition()` with no communication partner, and filling the halos of the\ninterpolated field throws `FieldError: type Nothing has no field rank`.\n\nThis passes `boundary_conditions = fts.boundary_conditions` to the interpolated `Field`. A test checks that the\nhalo of a time-interpolated field follows the series' boundary condition; it fails on main (halo `2` instead of\n`-2`) and passes with the change. `test/simulation/output_readers.jl` passes on CPU and GPU.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-13T22:12:12Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-24T18:33:44Z",
+    "number": 6693,
+    "title": "Keep the series boundary conditions when interpolating a FieldTimeSeries in time"
+  },
+  {
+    "additions": 808,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "Bounds-preserving WENO currently relies on the reconstruction limiter `\u03b8` of Zhang and Shu (2010), which keeps a forward Euler update in bounds only when `\u03bb\u02e3 + \u03bb\u02b8 + \u03bb\u1dbb \u2264 maximum_cfl < \u00bd`. Above that, for example in the explicit part of `AdaptiveImplicitVerticalAdvection`, the bounds fail and no `\u03b8` can fix them. This PR adds a **flux limiter** (flux-corrected transport) that keeps a tracer in `[c\u1d50\u2071\u207f, c\u1d50\u1d43\u02e3]` for **outgoing Courant numbers up to one**, and an optional per-cell weight for `\u03b8`.\n\n```julia\nWENO(order=5, bounds=BoundsPreservation(0, 1; flux_limiter=true, adaptive_weight=true))\n```\n\n`bounds=(0, 1)` still works and means `BoundsPreservation(0, 1)` with its defaults.\n\n### Flux limiter\n\nFlux-corrected transport (Zalesak, 1979) with the global bounds, applied on top of `\u03b8`. Each face flux is the first-order upwind flux plus a fraction of the antidiffusive flux, `J\u0303 = J\u1d58 + \u03d1A` with `A = J\u1d34 \u2212 J\u1d58` and `J\u1d34` the \u03b8-rescaled WENO flux. Each cell computes\n\n```\nR\u207b\u1d62 = min(1, Q\u207b\u1d62 / P\u207b\u1d62)    Q\u207b\u1d62 = room above c\u1d50\u2071\u207f left by the upwind update,   P\u207b\u1d62 = \u0394t V\u207b\u00b9 \u03a3 outgoing A\nR\u207a\u1d62 = min(1, Q\u207a\u1d62 / P\u207a\u1d62)    Q\u207a\u1d62 = room below c\u1d50\u1d43\u02e3 left by the upwind update,   P\u207a\u1d62 = \u0394t V\u207b\u00b9 \u03a3 incoming A\n```\n\nand each face takes `\u03d1 = min(R\u207b of the cell A leaves, R\u207a of the cell A enters)`. One pass, no iterations. It is conservative and guarantees the bounds for divergence-free transport (or with continuity, for density-weighted transport) whenever the upwind update does, that is for outgoing Courant numbers up to one. Where `\u03d1 = 1` it is identical to bounds-preserving WENO; where `\u03d1 = 0` it is first-order upwind. `\u03b8` does the work at small Courant numbers, so the limiter rarely acts there.\n\n### Adaptive weight for `\u03b8`\n\nWith `adaptive_weight=true`, each cell uses the weight its own Courant number needs, `\u03c9\u0302\u1d62 = clamp(\u039b\u1d62, \u0175\u2081, maximum_cfl)`, instead of the global `5//18`. The lower clamp `\u0175\u2081 = 1/(r(r+1))` is the Gauss\u2013Lobatto end weight for WENO order `2r\u22121`. This stops `\u03b8` from clipping smooth extrema in slow flow. For periodic `sin\u00b2(\u03c0x)` with WENO5 at Courant number 0.05, the L1 error drops from 7.1e-5 to 3.2e-7 at N = 64, which equals unlimited WENO5. It is opt-in.\n\n### API\n\n- `BoundsPreservation(c\u1d50\u2071\u207f, c\u1d50\u1d43\u02e3; maximum_cfl, adaptive_weight=false, flux_limiter=false)` holds all bounds options. `maximum_cfl` defaults to `5//18`, or `1//6` with the adaptive weight.\n- **Breaking:** `maximum_courant_number` and the flat `maximum_cfl`/`flux_limiter` keywords are removed from `WENO`; pass them to `BoundsPreservation`.\n- `update_flux_limiter!(scheme, grid, c, U, \u0394t, \u03c1=1)` caches the face fluxes once per stage, then the fractions. Models supply `U` through `tracer_transport_velocities(model, Val(name))`.\n\nCost per flux-limited tracer per stage: 2 kernels, 2 halo fills, and about half the reconstructions of the plain bounds-preserving tendency.\n\n### Tests\n\nForward Euler at Courant number 0.5, above `maximum_cfl`:\n\nNumbers below are from the earlier floor-flux version; the bounds assertions in the tests hold for the FCT version.\n\n| case | without flux limiter (min, max) | with flux limiter (min, max) |\n|-|-|-|\n| cube in `(0, 1)` | (\u22122.1e-3, 1.102) | (\u22128.7e-19, 1.0) |\n| hole in `(0, 1)` | (\u22120.102, 1.002) | (0.0, 1.0) |\n| tracer in `(2, 3)` | (1.998, 3.102) | (2.0, 3.0) |\n\nConservation drift is at most 1e-12. Model-integration tests cover the nonhydrostatic and hydrostatic models, with and without an immersed boundary, with each option on and off.\n\n### Open questions\n\n- The guarantees hold for forward Euler and SSP Runge\u2013Kutta, not for `SplitRungeKutta3` or AB2.\n- Multi-region grids need the fractions communicated across regions.\n- Should `update_flux_limiter!` be exported?\n\nFirst developed in https://github.com/NumericalEarth/Breeze.jl/pull/1211.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
+    "changedFiles": 13,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-07T01:49:31Z",
+    "deletions": 116,
+    "labels": [],
+    "mergedAt": "2026-12-24T18:33:49Z",
+    "number": 6475,
+    "title": "Outflow limiter for bounds-preserving WENO"
+  },
+  {
+    "additions": 71,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "`getvalue(a, i, j, k, grid, args...)` reads numbers, arrays, fields and discrete functions with one call, but a `FieldTimeSeries` falls through to the generic `a[i, j, k]` method, which does not read the series at a time. This adds\n\n    getvalue(fts::FlavorOfFTS, i, j, k, grid, clock, args...) = fts[i, j, k, Time(clock.time)]\n\nso a kernel argument may be a time series as well, read at the clock's time as the `FieldTimeSeries` `getbc` methods already do. The `clock` argument may also be a `Time` or a precomputed `TimeInterpolator`, which are used as they are, so a caller that computes the interpolation indices once on the host keeps that path.\n\nThis lets NumericalEarth replace its own `stateindex` accessor with `getvalue`.\n\nTests: a kernel reads a series with `getvalue` through a `Clock`, a `Time` and a `TimeInterpolator`, and checks the interpolated value against the two neighbouring snapshots (CPU and GPU).\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-07T08:14:53Z",
+    "deletions": 3,
+    "labels": [],
+    "mergedAt": "2026-12-24T20:14:40Z",
+    "number": 6664,
+    "title": "Add `getvalue` for `FieldTimeSeries`"
+  },
+  {
+    "additions": 65,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Depends on #6606, which defines `LaterallyVarying\u0394zGrid`. Until #6606 merges, this PR's diff also shows its commit.\n\n## Summary\n\n`TriadScheme` does net work wherever \u0394z varies horizontally, for example in partial cells or on z-star grids. The triad flux weights each u-v pair by \u0394y_u (\u0394x \u0394z)_v in the u equation and by \u0394x_v (\u0394y \u0394z)_u in the v equation. Those weights are equal only when \u0394z is the same at both velocity points.\n\nThis PR uses the same fix as `EnergyConserving` (#6450, #6606). On a `LaterallyVarying\u0394zGrid`, the triads are built from the corner potential vorticity q = f / h, and the flux divides by the horizontal spacing only. Each u-v pair then does equal and opposite work for any \u0394z, as in Arakawa & Lamb (1981). On other grids, the scheme is unchanged.\n\nThe triad sums now take the corner function as an argument. Two one-line methods dispatch on `LaterallyVarying\u0394zGrid`, following the pattern of `energy_conserving_f_flux_x\u1da0\u1d9c\u1d9c` and `energy_conserving_f_flux_y\u1d9c\u1da0\u1d9c`.\n\n`corner_thickness\u1da0\u1da0\u1d9c` used to return zero at corners where none of the four velocity faces meeting there is active. It now returns the mean thickness of the active cells around such a corner. `EnergyConserving` never uses those corners, because the transports it multiplies them by vanish. The triads of a wet cell next to land do use them. The change gives the triads q = f / \u0394z there, so with uniform \u0394z a `PartialCellBottom` grid matches `GridFittedBottom`. `EnergyConserving` results do not change.\n\n## Test\n\nRelative work \u03a3 V u\u00b7(f\u00d7u) / \u03a3 |V u\u00b7(f\u00d7u)| with random masked velocities and f-plane rotation:\n\n| grid | before | after |\n|---|---|---|\n| `PartialCellBottom`, \u0394z varying in the bottom level | 1.8e\u22123 | 2.9e\u221217 |\n| z-star, \u03c3 \u2208 [0.6, 1.4] | \u22121.2e\u22123 | 1.8e\u221217 |\n| uniform or vertically stretched \u0394z | round-off | round-off |\n\nIn `test/coriolis/schemes.jl`:\n- The partial-cell and z-star work tests now also require `TriadScheme` to do work at round-off.\n- The uniform-\u0394z identity test between `PartialCellBottom` and `GridFittedBottom` now covers `TriadScheme` as well as `EnergyConserving`. It skips wall-normal velocity points. Those are not stepped, and at them the triads use corners outside the domain.\n\nThe following tests pass:\n- On CPU: `coriolis/schemes` and `coriolis/coriolis`. `coriolis/rotated_spherical_coriolis` passed before the `corner_thickness\u1da0\u1da0\u1d9c` change.\n- On GPU: `coriolis/schemes`, except the identity comparisons at wall-normal points that the test now skips.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-29T08:10:07Z",
+    "deletions": 44,
+    "labels": [],
+    "mergedAt": "2026-12-24T20:34:43Z",
+    "number": 6614,
+    "title": "Make TriadScheme energy-neutral where \u0394z varies horizontally"
+  },
+  {
+    "additions": 83,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Builds on #6690; review that first. Until it merges, this PR also shows its commit.\n\nWith `NCCLDistributed`, the fused conjugate-gradient Poisson solver still copied its partial sums to the host for an MPI reduction on every iteration (three times per iteration), and so did the distributed `dot`. This PR reduces them in place with `all_reduce!`, which with #6690 stays on the device for NCCL.\n\n- `reduce_partial_sums!(sums, partial_sums, ::Distributed)` reduces the local column sums, then sums across ranks in place.\n- `Fields.dot!` for distributed fields reduces in place, so `LinearAlgebra.dot` follows.\n- A new `synchronize_before_reduction!(arch)` synchronizes the device before MPI reductions, which read device buffers outside the stream. It does nothing for NCCL, whose reductions are ordered on the stream.\n\nTests in `test/mpi/nccl.jl`:\n- `dot!` of distributed fields stays on the device and is correct;\n- a new testset solves a Poisson problem with `ConjugateGradientPoissonSolver` (diagonally dominant and FFT preconditioners) on 4 ranks in (4,1,1) and (2,2,1) partitions, compared with the serial solution.\n\nThe existing `test/mpi/conjugate_gradient_solver.jl` passes too.\n\nTiming for a NonhydrostaticModel on an immersed-boundary grid, ConjugateGradientPoissonSolver (reltol 1e-7), on 2 and 4 GPUs, against #6690 alone. Iteration counts and results are identical.\n\n| GPUs | Grid | Preconditioner | #6690 | This PR |\n|---|---|---|---|---|\n| 2 | 128\u00b2\u00d732 | FFT | 0.0243 s/step | 0.0228 |\n| 2 | 128\u00b2\u00d732 | diagonally dominant | 0.317 | 0.229 |\n| 2 | 512\u00b2\u00d732 | FFT | 0.0878 | 0.0853 |\n| 2 | 512\u00b2\u00d732 | diagonally dominant | 1.801 | 1.495 |\n| 4 | 128\u00b2\u00d732 | FFT | 0.0254 | 0.0220 |\n| 4 | 128\u00b2\u00d732 | diagonally dominant | 0.317 | 0.239 |\n| 4 | 512\u00b2\u00d732 | FFT | 0.0447 | 0.0390 |\n| 4 | 512\u00b2\u00d732 | diagonally dominant | 1.357 | 1.007 |\n\nOne host read per iteration remains: the convergence check reads the residual norm.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-14T08:27:49Z",
+    "deletions": 10,
+    "labels": [],
+    "mergedAt": "2026-12-24T20:54:48Z",
+    "number": 6694,
+    "title": "Keep distributed conjugate-gradient reductions on the device with NCCL"
+  },
+  {
+    "additions": 234,
+    "author": {
+      "id": "MDQ6VXNlcjE0NTI1OA==",
+      "is_bot": false,
+      "login": "vchuravy",
+      "name": "Valentin Churavy"
+    },
+    "body": "<!-- claude-projects-attribution: {\"github_login\":\"vchuravy\"} -->\n_Requested by **Valentin** \u00b7 [project thread](https://claude.ai/code/project/chan_012PR57cMJjDo48zo4XMsTYy?thread=cmsg_012PR57cMJjDo48zo4XMsTYyVvgPkYPLKz3MaAAnVG94BL)_\n\nFFTW has no Enzyme rules, so reverse-mode Enzyme cannot get through the pressure solve of a `NonhydrostaticModel`. This adds a rule for `solve!(\u03d5, solver::FFTBasedPoissonSolver)`, the two-argument form that `solve_for_pressure!` uses (right-hand side in `solver.storage`).\n\n**Why the adjoint is another solve.** The solve computes `solver.storage \u2190 L\u207a b` and `\u03d5 \u2190 Re(L\u207a b)`, where `L\u207a = F\u207b\u00b9 D F` is the pseudo-inverse of the Laplacian (undetermined mode set to zero). `L\u207a` is a real, symmetric linear operator that acts on real and imaginary parts separately and does not depend on primal values. So the reverse pass is\n\n    b\u0304 \u2190 L\u207a (b\u0304_out + \u03d5\u0304),   \u03d5\u0304 \u2190 0\n\nand no tape is needed. The reverse pass reuses the primal `storage` and `buffer` as scratch, since both are dead after the solve. Batched shadows (`BatchDuplicated`) are handled too.\n\n**Forward mode.** The tangent of each (batch) lane is the same solve applied to that lane's tangent of `solver.storage`: `\u1e03 \u2190 L\u207a \u1e03`, `\u03d5\u0307 \u2190 Re(L\u207a \u1e03)`, done in place in the lane's shadow storage, so the primal `storage` still holds `L\u207a b` afterwards. `Duplicated` and `BatchDuplicated` are supported; this makes `Forward` mode and batched tangents work through `NonhydrostaticModel` time steps.\n\n**Tests** (added to `test/enzyme/enzyme.jl`):\n- The gradient of `sum(\u03d5 .* c)` with respect to the right-hand side matches central finite differences (rtol 1e-6) on `(Periodic, Periodic, Periodic)`, `(Periodic, Periodic, Bounded)` and `(Bounded, Periodic, Bounded)` grids.\n- The gradient of `sum(w\u00b2)` after 3 `NonhydrostaticModel` time steps with respect to the initial buoyancy matches finite differences (rtol 1e-5).\n- Forward mode: single (`Duplicated`) and batched (`BatchDuplicated`, width 2) tangents of the same two objectives match central finite differences (rtol 1e-6 for the solve on all three topologies, 1e-5 through the time steps).\n\nBoth pass locally on Julia 1.12 with Enzyme 0.13.\n\n**Out of scope:**\n- The 3/4-argument `solve!(\u03d5, solver, b, m)` forms are not covered. Those overwrite a separate `b` with its transform, which would need a different adjoint.\n- `FourierTridiagonalPoissonSolver` is not covered.\n\nThis came out of differentiating an LES turbulence setup (LESStudySetup.jl) through many WENO time steps. With this rule in place, the gradient with respect to the initial temperature matched finite differences to about 1e-7. The forward rule was used for batched tangents (8 lanes per call) through the same LES, matching finite differences to about 6e-6.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-16T14:03:43Z",
+    "deletions": 0,
+    "labels": [],
+    "mergedAt": "2026-12-24T21:19:52Z",
+    "number": 6709,
+    "title": "Add Enzyme rule for the FFT-based Poisson solve"
+  }
+]

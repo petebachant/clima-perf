@@ -1,0 +1,52 @@
+[
+  {
+    "additions": 38,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "Correct the number of raindrops in the liquid-ice collisions of P3:\n\n- **Rain that ice collects above freezing** returns to rain unchanged. Previously, the collisions removed the collected drops and added 1 mm drops, although the rain mass did not change.\n- **Cloud water that ice collects and sheds** becomes 1 mm raindrops, at all temperatures. Previously, this water added rain mass without any drops.\n\nBelow freezing, the rain that wet growth does not freeze still becomes 1 mm drops. The mass tendencies do not change.\n\n<details> <summary> Motivation and details </summary>\n\n**Why this rule:** the scheme holds no liquid on the ice, so the rain that ice collects above freezing never leaves the rain category. The rule describes the net effect and not single collisions. No measurement or model test that we found settles the choice. For dense ice, shedding the collected rain as 1 mm drops is at least as well supported.\n\n**Difference from P3:** Morrison and Milbrandt (2015) shed the collected rain as 1 mm drops above freezing. The reference code removes the collected drops, adds none, and keeps their mass in the rain, so the mean drop mass grows. In a box at +2 \u00b0C with fixed ice, and without melting, breakup or fall-out, that rule brings the mean volume diameter of rain from 0.5 mm to its upper limit of 2.1 mm within 25 to 70 s. The rule of this PR gives 0.6 to 0.7 mm after 300 s.\n\n**Other schemes above freezing:**\n\n| Scheme | Rain collected by snow | Rain collected by graupel |\n| --- | --- | --- |\n| WDM6 (WRF) | number unchanged | number unchanged |\n| Morrison (WRF) | number unchanged | returns as 1 mm drops |\n| Thompson (WRF) | number unchanged | number increases by breakup |\n| ICON | returns at the mean mass of the remaining raindrops | stays on the graupel by default |\n\nP3 has one ice category for snow and graupel, and this PR applies the rule for snow to all of it.\n\n</details>\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-23T07:32:36Z",
+    "deletions": 9,
+    "labels": [
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-24T19:39:24Z",
+    "number": 891,
+    "title": "fix(P3): keep the raindrop number where ice sheds the rain that it collects"
+  },
+  {
+    "additions": 175,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "Remove rain particles by evaporation at the mean mass of the state, \n\n$$\\partial_t n = \\frac{n}{q} \\partial_t q$$\n\nMost 2M schemes make this choice, including the P3 and Morrison schemes. Previously, rain was removed more quickly for large drops and more slowly for small ones.\n\n**Breaking changes:** the fields `a_vent_0_coeff`, `b_vent_0_coeff` and `\u03b2_vent_0` of `EvaporationSB2006` and the function `Microphysics2M.\u0393_incl` are removed.\n\n<details> <summary> Motivation and details </summary>\n\n**Why this closure:** it suits the exponential distribution, in which small drops evaporate completely while large drops only shrink. For a gamma distribution with the shape parameter \u03bc, Naumann and Seifert (2016) set the ratio of the relative losses of number and mass to exp(-0.1 \u03bc). This ratio is one for the exponential distribution (\u03bc = 0). Khairoutdinov and Kogan (2000) find a ratio close to one for drizzle with a bin model. Rain with a narrower distribution loses fewer drops: Seifert (2008) expects this behavior in strong convective rain, and Paukert et al. (2019) find it in light rain. If the shape of the raindrop distribution changes, the closure should be reconsidered.\n\n**Cell step:** for evaporation, the number of raindrops takes the decay that the solve applies to the rain mass, as the number of cloud droplets does. Evaporation now keeps the mean drop mass, so the evaporation rate falls in proportion to the rain mass. The 2-moment step therefore bounds the decay by the evaporation rate per unit mass, and no longer by 5/4 of this rate. The 1-moment step does not change.\n\n**Change of results:** rain keeps more drops as it evaporates, and therefore evaporates faster later on. In the accuracy test of the cell step, most errors of the masses decrease. The largest error of the numbers increases, in a case where the gains and losses of raindrops nearly cancel.\n\n</details>",
+    "changedFiles": 13,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-23T07:56:36Z",
+    "deletions": 330,
+    "labels": [
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-24T20:24:40Z",
+    "number": 892,
+    "title": "feat(2M)!: remove raindrops in proportion to the evaporated rain mass"
+  }
+]
