@@ -1,0 +1,164 @@
+[
+  {
+    "additions": 114,
+    "author": {
+      "id": "MDQ6VXNlcjE4MjY3MDU5",
+      "is_bot": false,
+      "login": "ewquon",
+      "name": "Eliot Quon"
+    },
+    "body": "`ZarrWriter` always chunks the time axis at one output time, so a long time series of a small output (for example, a horizontally averaged profile written every minute) becomes one object per output time per variable, and reading an hour of it means opening 60 objects per variable. This lets `chunks` carry the time chunk, the way a Zarr array's `chunks` covers every dimension with time last.\n\n`chunks` now accepts:\n- `nothing` (default, unchanged): default spatial chunks, one output time per chunk.\n- A `NamedTuple` keyed by `x`, `y`, `z`, `time`, e.g. `(; time = 60)` or `(; x = 4, y = 4, time = 60)`. Unspecified axes take the default, and spatial keys for axes an output lacks are ignored, so one value works for a writer that mixes 3D fields and averages.\n- A positional tuple of length equal to every output's rank (spatial chunks, as before), or rank plus one for every output, with the last entry as the time chunk. Before, that last entry was silently dropped. A tuple that is the rank for some outputs and rank plus one for others throws.\n\nEntries must be positive integers. The time chunk also applies to the `time` array. Each write rewrites the open chunk (Zarr.jl reads, updates and rewrites a partial chunk). Appending to an existing store keeps that store's chunks, and `show` labels `chunks` as applying to new stores.\n\nThe tests check the stored chunks of `time`, a 3D field and a z-profile for each form, the errors for inconsistent lengths, non-positive or non-integer entries and unknown keys, and appending to a chunked store against an unchunked reference, also through `FieldTimeSeries`.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-18T05:51:20Z",
+    "deletions": 28,
+    "labels": [],
+    "mergedAt": "2026-12-25T10:27:18Z",
+    "number": 6717,
+    "title": "Allow a time chunk in ZarrWriter chunks"
+  },
+  {
+    "additions": 10,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "Unrolls the 4-element tuple `map(x -> deg2rad(convert(FT, x)), ...)` in `rotate_coordinates` and `rotated_basis_angle` so no closure captures `FT::DataType`.\n\nWithout this, Julia boxes `FT` inside the closure, causing type instability when constructing Float32 `RotatedLatitudeLongitudeGrid` / `YinYangGrid` on `ReactantState`.\n\n### Verification\n- Added `@inferred` tests for `rotate_coordinates` and `rotated_basis_angle` across `float_types` in `test/unit/grids.jl`.\n- Verified Float32 `YinYangGrid(ReactantState(), Float32; ...)` construction and Oceananigans QA checks (`Aqua`, `ExplicitImports`, ambiguities, `Core.Box`).\n\ncc @glwagner @Pangoraw @giordano",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T04:22:35Z",
+    "deletions": 3,
+    "labels": [],
+    "mergedAt": "2026-12-25T13:25:03Z",
+    "number": 6804,
+    "title": "Make `rotate_coordinates` and `rotated_basis_angle` type-stable"
+  },
+  {
+    "additions": 18,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "Defines `Adapt.parent_type(T::Type{<:MultiRegionField}) = T` in `src/MultiRegion/multi_region_field.jl`.\n\nA `MultiRegionField` stores a `MultiRegionObject` of per-region buffers rather than wrapping a single parent array, so it is its own ancestor. Without this method, `Reactant.ancestor` recurses into `MultiRegionObject` and fails with `MethodError` when tracing `MultiRegionField`s (e.g. on `YinYangGrid`).\n\n### Verification\n- Added a Reactant unit test in `test/reactant/unit.jl` checking `Adapt.parent_type` and compiling a function taking a `MultiRegionField`.\n- Verified `YinYangGrid` `fill_halo_regions!` compilation and Oceananigans QA checks (`Aqua`, no piracies, 0 ambiguities, `ExplicitImports`, `Core.Box`).\n\ncc @glwagner @Pangoraw @giordano",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T04:22:37Z",
+    "deletions": 0,
+    "labels": [],
+    "mergedAt": "2026-12-25T13:25:07Z",
+    "number": 6805,
+    "title": "Define `Adapt.parent_type` for `MultiRegionField`"
+  },
+  {
+    "additions": 14,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "Follow-up to #6475, from [this review comment](https://github.com/CliMA/Oceananigans.jl/pull/6475#discussion_r4551379211).\n\n`update_flux_limiter!` is reached from the model-wide path, `update_bounds_preserving_limiters!(model.advection, model)`. The scheme-wise hook `update_advection!(scheme, model, tracer)` refreshed only the rescaling limiter \u03b8, though, so a flux-limited scheme updated through that hook kept stale flux fractions.\n\nThis PR adds `update_flux_limiter!(scheme, model, tracer)`, a no-op except for `FluxLimitedWENO` (and `FluxFormAdvection` through its `z` scheme). It is called from the scheme-wise hook and transports with `model.velocities` at the coming stage's \u0394t, the same choice the adaptive weight makes, since this hook knows no tracer name.\n\nThe column flux-corrected transport test in `test/unit/bounds_preserving_advection.jl` now drives the limiter through `update_advection!` instead of calling `update_flux_limiter!` by hand.\n\nTests: `unit/bounds_preserving_advection`, `unit/adaptive_implicit_vertical_advection` and `unit/quality_assurance` pass locally (657/657).\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-24T20:36:48Z",
+    "deletions": 2,
+    "labels": [],
+    "mergedAt": "2026-12-25T13:30:22Z",
+    "number": 6800,
+    "title": "Refresh the flux limiter from the scheme-wise `update_advection!` hook"
+  },
+  {
+    "additions": 53,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "Fixes three issues in `ext/OceananigansReactantExt/Fields.jl` when reducing lazy `AbstractOperation`s (`ReactantOperation`) on Reactant grids:\n\n1. **Disambiguate in-place reductions into arrays:** Type `f::Function` in `Base.$(reduction!)(f::Function, r::AbstractArray, a::ReactantOperation; kwargs...)` to avoid method ambiguities.\n2. **Initialize conditioned `MaximumReduction` / `MinimumReduction` fields:** Add `Oceananigans.Fields.initialize_reduced_field!` for `Union{MaximumReduction, MinimumReduction}` on `ReactantOperation` so `maximum`/`minimum` materialize their operand before slicing for initialization.\n3. **Skip halo filling when materializing temporary reduction fields:** Pass `boundary_conditions = nothing` to `Field(a; boundary_conditions = nothing)`. Reductions only read interior values, and panels of a `MultiRegionGrid` (such as `YinYangGrid`) have connected halos that cannot be filled standalone. This fixes `minimum_*spacing`, immersed `Integral` NaNs, and coupled interface reductions.\n\n### Verification\n- Added Reactant unit tests in `test/reactant/unit.jl` covering `sum`, `maximum`, `minimum`, `mean`, `Integral`, and `minimum_*spacing` on `ImmersedBoundaryGrid` and non-uniform `MultiRegionGrid`.\n- Verified Oceananigans QA checks (`ExplicitImports`, ambiguities, `Core.Box`).\n\ncc @glwagner @Pangoraw @giordano",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T04:22:40Z",
+    "deletions": 7,
+    "labels": [],
+    "mergedAt": "2026-12-25T16:08:23Z",
+    "number": 6806,
+    "title": "Fix reductions of conditioned and multi-region operations on Reactant grids"
+  },
+  {
+    "additions": 23,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "Wraps `TimeInterpolator(time_indexing, cpu_times, t)` in `@allowscalar` inside `Oceananigans.OutputReaders.cpu_interpolating_time_indices(::ReactantState, times, time_indexing, t)`.\n\nWhen `times` is a traced vector inside a Reactant-compiled function (for example in land forcing `FieldTimeSeries`), `TimeInterpolator` performs scalar indexing into `cpu_times`, which otherwise triggers a disallowed scalar-indexing error.\n\n### Verification\n- Added a Reactant unit test in `test/reactant/unit.jl` compiling `cpu_interpolating_time_indices` with vector `times` for both `Clamp()` and `Cyclical()` and checking parity against CPU.\n\ncc @glwagner @Pangoraw @giordano",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T04:22:42Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-25T19:00:05Z",
+    "number": 6807,
+    "title": "Allow scalar indexing in `cpu_interpolating_time_indices` on `ReactantState`"
+  },
+  {
+    "additions": 106,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "Fixes Float32 type preservation and device-side time step handling across Reactant time stepping:\n\n1. **`kernel_time_step` on Reactant:** Convert `\u0394t` via `clock_convert(Reactant.unwrapped_eltype(eltype(grid)), \u0394t)` on `Union{ReactantState, Distributed{<:ReactantState}}` so Float32 grids stepped with Float64 `\u0394t` do not promote kernels to Float64 while keeping plain/traced status intact.\n2. **`ProgressiveSlowForcing` & `TracedReactantClock`:** Use `clock_convert` in `stage_reconstruction(::ProgressiveSlowForcing, ...)` and `convert_time(grid, clock::TracedReactantClock)` so traced clocks and stage steps convert cleanly on grids with plain or traced float types.\n3. **`AdaptiveVerticallyImplicitDiscretization` on device:** Move `td.\u0394t` (`Ref`) to a `ConcreteRNumber` (replicated on `ShardedDistributed`, unsharded on serial `ReactantState` and Reactant+MPI) in `on_architecture` and `materialize_advection`, and update it via `set_adaptive_timestep!` so compiled steps can assign traced `\u0394t` without failing on host `Ref{Float*}`.\n\n### Verification\n- Added Reactant unit tests in `test/reactant/unit.jl` for `kernel_time_step`, `materialize_advection` / `set_adaptive_timestep!` (for `Centered`, `UpwindBiased`, `WENO` in `Float32`/`Float64`, serial and sharded), `convert_time`, and `ProgressiveSlowForcing` `stage_reconstruction`.\n- Verified Oceananigans QA checks (`Aqua`, `ExplicitImports`, ambiguities, `Core.Box`).\n\ncc @glwagner @Pangoraw @giordano",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T04:22:45Z",
+    "deletions": 10,
+    "labels": [],
+    "mergedAt": "2026-12-25T21:07:41Z",
+    "number": 6808,
+    "title": "Preserve grid float type and device time steps on `ReactantState`"
+  },
+  {
+    "additions": 30,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "Implements `sharded_z_direction(z::MutableVerticalDiscretization; sharding)` in `ext/OceananigansReactantExt/Grids/sharded_grids.jl` (resolving the existing TODO).\n\nThe 1D reference vertical coordinates (`c\u1d43\u1d43\u1da0`, `c\u1d43\u1d43\u1d9c`, `\u0394\u1d43\u1d43\u1da0`, `\u0394\u1d43\u1d43\u1d9c`, `\u0394\u207b\u00b9\u1d43\u1d43\u1da0`, `\u0394\u207b\u00b9\u1d43\u1d43\u1d9c`) are replicated just like `StaticVerticalDiscretization`, while the 2D horizontal free-surface and scaling arrays (`\u03b7\u207f`, `\u03c3*`, `\u03c3\u207b\u00b9*`, `\u2202t_\u03c3`) are sharded across `(:x, :y)` to match horizontal fields.\n\n### Verification\n- Added a Reactant unit test in `test/reactant/unit.jl` covering sharded `RectilinearGrid`, `LatitudeLongitudeGrid`, and `TripolarGrid` with `MutableVerticalDiscretization`, and verified on both 1-device default and 4-device `Partition(2, 2)` meshes.\n\ncc @glwagner @Pangoraw @giordano",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T04:22:47Z",
+    "deletions": 2,
+    "labels": [],
+    "mergedAt": "2026-12-25T22:15:03Z",
+    "number": 6809,
+    "title": "Support `MutableVerticalDiscretization` on sharded Reactant grids"
+  },
+  {
+    "additions": 98,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "Preserves materialized 2D `bottom_height` and `top_height` arrays when adapting `GridFittedVerticalBoundaries` for Reactant (leaving the CUDA path unchanged), and reads them directly in `bottom_height` / `top_height` instead of indexing `rnode(i, j, bottom_cell(...), ...)` (`z.c\u1d43\u1d43\u1da0[bottom_cell_index]`).\n\nThis avoids emitting runtime `stablehlo.gather` operations for vertical boundary heights on Reactant/TPU while falling back to the cell-index lookup when a boundary height is `nothing`.\n\n### Verification\n- Added a Reactant unit test in `test/reactant/unit.jl` across `GridFittedBottom`, two-sided `GridFittedVerticalBoundaries`, and top-only `GridFittedVerticalBoundaries`, verifying zero `stablehlo.gather` / `stablehlo.scatter` ops in `@code_hlo` and bit-exact parity with CPU.\n- Verified Oceananigans QA checks (`ExplicitImports`, ambiguities, `Core.Box`).\n\ncc @glwagner @Pangoraw @giordano",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T04:22:49Z",
+    "deletions": 4,
+    "labels": [],
+    "mergedAt": "2026-12-25T23:52:28Z",
+    "number": 6810,
+    "title": "Read materialized `GridFittedVerticalBoundaries` heights directly on Reactant"
+  }
+]

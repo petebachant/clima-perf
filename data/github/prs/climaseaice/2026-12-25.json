@@ -1,0 +1,38 @@
+[
+  {
+    "additions": 13,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "Converts numeric `ice_consolidation_thickness` to `eltype(grid)` in `SeaIceModel` so Float32 sea-ice models do not promote thermodynamic kernels to Float64.\n\n### Verification\n- Added unit test in `test/test_time_stepping.jl` checking `model.ice_consolidation_thickness[1, 1, 1] isa FT` for `Float32` and `Float64`.\n- Verified `ExplicitImports` and `detect_ambiguities(ClimaSeaIce; recursive=true)`.\n\ncc @glwagner @Pangoraw @giordano",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T04:22:54Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-25T05:45:44Z",
+    "number": 241,
+    "title": "Store `ice_consolidation_thickness` in the float type of the grid"
+  },
+  {
+    "additions": 28,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "Fixes two Reactant compatibility issues in `ClimaSeaIce` time stepping:\n\n1. **Avoid branching on traced device clocks:** Replace `if model.clock.iteration == 0 ... end` in `src/sea_ice_fe_step.jl` with `Oceananigans.TimeSteppers.maybe_prepare_first_time_step!(model, \u0394t, [])`, matching `Oceananigans` time steppers.\n2. **Convert `\u0394t` via `kernel_time_step`:** Convert `\u0394t` / `\u0394\u03c4` using `Oceananigans.Utils.kernel_time_step(arch, grid, \u0394t)` before launching kernels in `src/sea_ice_fe_step.jl`, `src/sea_ice_rk_substep.jl`, and `src/SeaIceThermodynamics/thermodynamic_time_step.jl`, preventing `Union{Float32, Float64}` MLIR raising failures when stepping a Float32 `SeaIceModel` with a Float64 `\u0394t`.\n\nNote: `Oceananigans.Utils.kernel_time_step` already exists on current Oceananigans, and pairs with CliMA/Oceananigans.jl#6808 for Reactant-side Float32 conversion.\n\n### Verification\n- Added CPU unit test in `test/test_time_stepping.jl` stepping a `Float32` `SeaIceModel` with `Float64` `\u0394t = 600.0` for both `:ForwardEuler` and `:SplitRungeKutta3`.\n- Verified both `:ForwardEuler` and `:SplitRungeKutta3` compile and run via `Reactant.@compile` on `ReactantState()` with `Float32` grids and `Float64` `\u0394t`.\n\ncc @glwagner @Pangoraw @giordano",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T04:22:56Z",
+    "deletions": 11,
+    "labels": [],
+    "mergedAt": "2026-12-25T07:01:49Z",
+    "number": 242,
+    "title": "Make sea-ice time stepping compatible with traced Reactant clocks and Float32 grids"
+  }
+]
