@@ -1,0 +1,444 @@
+[
+  {
+    "additions": 69,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "Adds a host shortcut in `ext/OceananigansReactantExt/Grids/Grids.jl` for `minimum_xspacing`, `minimum_yspacing`, and `minimum_zspacing` on serial `ReactantState` grids (`AbstractGrid{FT, TX, TY, TZ, <:ReactantState}`) and `ReactantMultiRegionGrid`.\n\nDuring model setup on the host (e.g., `SplitExplicitFreeSurface` and `AtmosphereModel` construction), each `minimum_*spacing` call otherwise traces, compiles, and launches a one-off Reactant reduction kernel. Offloading non-traced calls to `on_architecture(CPU(), grid)` avoids those redundant compilations while:\n- Checking `Reactant.within_compile()` so calls inside `@compile` / `@jit` remain on device.\n- Explicitly dispatching `ReactantMultiRegionGrid` to avoid ambiguities with `src/MultiRegion/multi_region_grid.jl`.\n- Narrowing to serial `ReactantState` so Reactant+MPI (`Distributed{<:ReactantState}`) still performs cross-rank reductions and large sharded grids do not gather global metrics onto the host.\n\n### Verification\n- Added Reactant unit tests in `test/reactant/unit.jl` covering host calls on `LatitudeLongitudeGrid`, `ImmersedBoundaryGrid`, and non-uniform `MultiRegionGrid`, plus `@compile` calls to verify the `Reactant.within_compile()` path.\n- Verified `Test.detect_ambiguities(Oceananigans; recursive=true)` (0 ambiguities) and Oceananigans QA checks (`Aqua`, `ExplicitImports`, `Core.Box`).\n\ncc @glwagner @Pangoraw @giordano",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T04:22:52Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-26T00:54:49Z",
+    "number": 6811,
+    "title": "Compute `minimum_*spacing` on host outside `@compile` for serial `ReactantState` grids"
+  },
+  {
+    "additions": 2,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-26T00:28:03Z",
+    "deletions": 0,
+    "labels": [
+      {
+        "color": "d2b48c",
+        "description": "The sacred scrolls",
+        "id": "MDU6TGFiZWwxMjU1NjMxNjM1",
+        "name": "documentation \ud83d\udcdc"
+      }
+    ],
+    "mergedAt": "2026-12-26T03:02:14Z",
+    "number": 6823,
+    "title": "Add paper by Uchida et al. 2026"
+  },
+  {
+    "additions": 16,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Fixes #6836.\n\nOn an `OrthogonalSphericalShellGrid`, the four `\u0394\u03c6` operators took differences of `\u03bbnode` instead of `\u03c6node`. `\u03c6spacings` therefore returned the change in longitude along `j`, not the change in latitude. They now use `\u03c6node`.\n\nFor a `RotatedLatitudeLongitudeGrid` with its pole at the geographic north pole and a uniform 10\u00b0 spacing, `\u03c6spacings` returned about 0 before and returns 10 now. The immersed version forwards to the same operators, so it is fixed too.\n\nThe new test checks `\u03bbspacings` and `\u03c6spacings` on that grid at all four horizontal locations. `test/unit/grids.jl` passes locally on CPU.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABsilA-A",
+        "number": 6836,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6836"
+      }
+    ],
+    "createdAt": "2026-12-26T04:31:08Z",
+    "deletions": 5,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      }
+    ],
+    "mergedAt": "2026-12-26T06:19:55Z",
+    "number": 6843,
+    "title": "Fix `\u03c6spacings` on `OrthogonalSphericalShellGrid`"
+  },
+  {
+    "additions": 21,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Fixes #6839.\n\n`xspacings(field)`, `yspacings`, `zspacings`, `\u03bbspacings`, `\u03c6spacings` and `rspacings` returned an operation that threw as soon as a value was read from it. They passed `location(field)`, which holds types, to methods that expect instances. They now pass `instantiated_location(field)`.\n\nThe new test checks that the spacings of a field equal the spacings of its grid at the same location: at centers and faces of a stretched rectilinear grid, and at centers of a latitude-longitude grid. `test/abstract_operations/operations.jl` passes locally on CPU.\n\nA spacing along a direction in which the field is reduced, such as `xspacings` of a `Field{Nothing, Center, Center}`, still throws, as it does when the grid and location are given explicitly.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABsilHvQ",
+        "number": 6839,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6839"
+      }
+    ],
+    "createdAt": "2026-12-26T04:36:38Z",
+    "deletions": 7,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      }
+    ],
+    "mergedAt": "2026-12-26T06:33:35Z",
+    "number": 6845,
+    "title": "Fix `xspacings(field)` and the other spacings of a field"
+  },
+  {
+    "additions": 29,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Fixes #6849. Based on #6844, which should be merged first.\n\nMeans of a `FieldTimeSeries` now divide by the right number of points on immersed, distributed and tripolar grids.\n\n- **Immersed grids:** with time in `dims`, the number of times was left out of the count. `mean(fts; dims=(1, 4))` was too large by that factor, and `mean(fts; dims=4)` threw.\n- **Distributed grids:** means over a partitioned dimension divided the global sum by the local number of points.\n- **Tripolar grids:** the mean of a time series threw whenever `dims` included space, because `conditional_length` of a field called a function that was not imported and has no method for a field. This is not in the issue, but it is the same count.\n\nThe count over space is now taken from the first snapshot, `fts[1]`, and the number of times is applied separately.\n\nNew tests compare the means on immersed and tripolar grids with the means of the snapshots, and check means over partitioned dimensions on 4 MPI ranks. `test/simulation/output_readers.jl`, `test/tripolar_grid/tripolar_grid.jl`, `test/unit/quality_assurance.jl` and `test/mpi/models.jl` pass locally on CPU.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-26T04:58:27Z",
+    "deletions": 6,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      }
+    ],
+    "mergedAt": "2026-12-26T09:36:45Z",
+    "number": 6850,
+    "title": "Fix `mean` of a `FieldTimeSeries` on immersed, distributed and tripolar grids"
+  },
+  {
+    "additions": 17,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Fixes #6840.\n\n`Callback(::WindowedTimeAverage)` always threw a `MethodError`, because it passed a third positional argument that no `Callback` constructor takes. The argument is removed.\n\nThe new test runs a simulation with such a callback, for a tracer that grows as `c = t`, and checks the average over the window. `test/simulation/output_writers.jl` passes locally on CPU.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABsilJtA",
+        "number": 6840,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6840"
+      }
+    ],
+    "createdAt": "2026-12-26T04:40:54Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      }
+    ],
+    "mergedAt": "2026-12-26T09:36:50Z",
+    "number": 6848,
+    "title": "Fix `Callback(::WindowedTimeAverage)`"
+  },
+  {
+    "additions": 54,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Fixes #6837.\n\nTwo reductions of a `FieldTimeSeries` ignored the function they were given:\n\n- `mean(f, fts)`, for any `dims`, returned `mean(fts)`.\n- `sum`, `prod`, `maximum` and `minimum` with `dims=4` reduced the data without applying `f`.\n\nBoth now apply `f`. For a series filled with `-2` at two times, `mean(abs, fts)` returned `-2` and now returns `2`; `sum(abs2, fts; dims=4)` returned `-4` and now returns `8`.\n\nOn distributed grids, `mean` called a second copy of the averaging code in `DistributedComputations`, so it skipped the `FieldTimeSeries` method. The copy did the same as the general method and is removed.\n\nThe new test compares the five reductions with the same reductions of the underlying array, for `dims` over space, time and both. A second test checks `sum` and `mean` with a function on 4 MPI ranks. `test/simulation/output_readers.jl` and `test/mpi/models.jl` pass locally on CPU.\n\nMeans that divide by the wrong number of points on immersed and distributed grids are a separate problem, #6849.\n\n`any(f, fts; dims=4)` still throws a `MethodError`, because the result is stored as floating-point numbers rather than Booleans. That is a separate problem and is not changed here.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 5,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABsilDQw",
+        "number": 6837,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6837"
+      }
+    ],
+    "createdAt": "2026-12-26T04:33:21Z",
+    "deletions": 36,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      }
+    ],
+    "mergedAt": "2026-12-26T09:37:03Z",
+    "number": 6844,
+    "title": "Apply `f` in `mean(f, fts)` and in `FieldTimeSeries` reductions over time"
+  },
+  {
+    "additions": 185,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Each panel of a `YinYangGrid` integrates its whole interior, including the band that the other panel owns, and hears from the other panel only through its outer halo. The two copies of that band drift apart by their different truncation errors. In remapped output, which switches panels at the dividing curve, the drift shows up as a step along the seam. In a Held\u2013Suarez run with Breeze ([NumericalEarth/Breeze.jl#1103](https://github.com/NumericalEarth/Breeze.jl/pull/1103)), the panels differ by up to about 15 K in lowest-level temperature during eddy growth at 2\u00b0. The difference converges at only about first order, because the fronts are under-resolved.\n\nThis PR adds `fill_dependent_nodes!(field)` and `fill_dependent_nodes!((u, v))`. They replace the values at each panel's *dependent nodes*, the interior nodes that touch no cell the panel owns any part of, with values interpolated from the other panel. A model that calls this after each stage carries one solution in the overlap instead of two.\n\n- **Receivers.** The receivers are the interior nodes none of whose adjacent cells the panel owns any part of. The test is whether the owned area fraction, from the same function as `owned_weights`, is exactly zero. Values at nodes that touch an owned cell are therefore unchanged, and so is every sum weighted by `owned_weights`.\n- **Donors.** Donor stencils exclude the nodes that the other panel receives. Near the dividing curve this shifts them one node off center, but they still bracket the receiver, so nothing is extrapolated. The result does not depend on which panel is filled first, and the interpolation stays fourth order.\n- **Implementation.** The tables are a second `YinYangInterpolation` in `YinYangConnectivity`, built by the same code as the halo tables. The fill reuses the halo kernels, including vector rotation and immersed-donor handling. Halo fills are unchanged.\n- **Other grids.** On any other grid `fill_dependent_nodes!` does nothing.\n\nThe new tests in `test/multi_region/yin_yang_halos.jl` corrupt the dependent nodes and fill them. They check that:\n\n- the error is at interpolation level and converges at fourth order, at all four locations and for vectors;\n- owned values and `sum` are bit-for-bit unchanged;\n- each receiver's cell has zero owned weight;\n- no donor stencil touches a receiver of the other panel.\n\nThe Yin-Yang tests (417/417) and `unit/quality_assurance` (108/108) pass locally on CPU.\n\nThe Breeze side, which calls this after every stage, will be a separate draft PR on top of #1103.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-04T00:11:50Z",
+    "deletions": 27,
+    "labels": [
+      {
+        "color": "b74b2d",
+        "description": "",
+        "id": "MDU6TGFiZWwxODc2ODk1ODMz",
+        "name": "grids \ud83d\uddfa\ufe0f"
+      },
+      {
+        "color": "c3d657",
+        "description": "",
+        "id": "MDU6TGFiZWwxODkwNDMyNDEw",
+        "name": "boundary conditions \ud83c\udfd3"
+      }
+    ],
+    "mergedAt": "2026-12-26T09:38:25Z",
+    "number": 6655,
+    "title": "Fill the nodes of a Yin-Yang panel that the other panel owns"
+  },
+  {
+    "additions": 14,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Fixes #6838.\n\n`sum(f, op)` and the other reductions returned the reduction of `op` without `f` when `op` was a `ConditionalOperation` and no further `condition` was given. `f` is now composed with the function `op` already has. As before, points where the condition is false contribute `op.mask`, without `f` applied to it.\n\nThe issue also asked about building a `ConditionalOperation` from another one. That did apply the existing function twice when no new `func` was given; it is now applied once.\n\nThe new tests cover both, with and without an existing function in `op`. In a separate check, `sum(abs2, op)` for a field of 3s was three times its previous value on rectilinear, immersed and tripolar grids, as expected. `abstract_operations/operations.jl`, `abstract_operations/conditional_reductions.jl` and `unit/field.jl` pass locally on CPU.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABsilFgQ",
+        "number": 6838,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6838"
+      }
+    ],
+    "createdAt": "2026-12-26T04:40:40Z",
+    "deletions": 4,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      }
+    ],
+    "mergedAt": "2026-12-26T09:38:28Z",
+    "number": 6846,
+    "title": "Apply `f` in reductions of a `ConditionalOperation`"
+  },
+  {
+    "additions": 35,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Fixes #6834.\n\n`on_architecture` now works for `ImplicitFreeSurface` and `SplitExplicitFreeSurface`.\n\n- `ImplicitFreeSurface`: the method read a field that doesn't exist, `solver_methods` instead of `solver_method`.\n- `SplitExplicitFreeSurface`: the method passed the property names rather than their values, and left out the type parameter the constructor needs. `FixedTimeStepSize` and `FixedSubstepNumber` shared the first mistake and silently returned structs filled with symbols.\n- `RungeKutta3Scheme` and `ProgressiveSlowForcing` hold fields but had no `on_architecture` method, so those fields would have stayed on the original architecture. They now have one.\n\nThe new test moves the free surface of a model to the CPU for the explicit, implicit and split-explicit cases. `test/hydrostatic_free_surface/models.jl` passes locally on CPU; the transfer from a GPU has not been run locally.\n\nThe solver inside a materialized `ImplicitFreeSurface` has no `on_architecture` method, so it still stays on its original architecture.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 3,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABsik8eg",
+        "number": 6834,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6834"
+      }
+    ],
+    "createdAt": "2026-12-26T04:40:47Z",
+    "deletions": 11,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      }
+    ],
+    "mergedAt": "2026-12-26T09:38:41Z",
+    "number": 6847,
+    "title": "Fix `on_architecture` for `ImplicitFreeSurface` and `SplitExplicitFreeSurface`"
+  },
+  {
+    "additions": 29,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "On an `OrthogonalSphericalShellGrid`, `intrinsic_vector` and `extrinsic_vector` computed the rotation angle with `atan` and then took its `sin` and `cos`. These calls dominated their cost and are not needed: `Rcos\u03b8` and `Rsin\u03b8` are already known, so `cos\u03b8 = Rcos\u03b8 / R` and `sin\u03b8 = Rsin\u03b8 / R`.\n\n`intrinsic_vector` on a 360\u00d7180 `TripolarGrid`, one CPU thread:\n\n| Version | Time per point |\n|---|---|\n| `main` | 13.6 ns |\n| This PR | 1.5 ns |\n| Earlier version of this PR, `cos\u03b8` and `sin\u03b8` stored on the grid | 0.3 ns |\n\nResults on that grid match `main` to round-off (4e-16). Nothing is stored on the grid, and `rotation_angle` is unchanged.\n\nAn earlier version of this PR stored `cos\u03b8` and `sin\u03b8` on the grid. That adds two 2D arrays to every grid and needs an update whenever metrics are changed in place, for a further saving of about 1 ns per point.\n\nThe test on grids with a known angle now also checks both vector conversions. `unit/vector_rotation`, `unit/conformal_conic`, `unit/quality_assurance`, `multi_region/yin_yang_grid` and `tripolar_grid/tripolar_grid` pass locally on CPU. The timings have not been repeated on a GPU.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-06-10T06:46:29Z",
+    "deletions": 19,
+    "labels": [
+      {
+        "color": "76b900",
+        "description": "Where Oceananigans gets its powers from",
+        "id": "MDU6TGFiZWwxMjQ3MDYzMDcz",
+        "name": "GPU \ud83d\udc7e"
+      }
+    ],
+    "mergedAt": "2026-12-26T11:16:54Z",
+    "number": 5670,
+    "title": "Rotate vectors without trigonometric functions on spherical shell grids"
+  },
+  {
+    "additions": 198,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Fixes #6827\n\n`NetCDFWriter` can now write windowed fields on `TripolarGrid` and other `OrthogonalSphericalShellGrid`s. A windowed field covers only part of an axis: the free surface displacement, for example, or `view(c, :, :, k:k)`. This extends #5719, which did the same for grids with 1D horizontal coordinates.\n\n- A field windowed in the vertical gets its own vertical dimension, for example `z_aaf_2`.\n- A field windowed in the horizontal gets its own index dimensions, for example `i_caa_2`, and its own 2D coordinates, `\u03bb_cca_2` and `\u03c6_cca_2`.\n- Fields with the same window share their coordinates.\n- The `coordinates` attribute of each variable lists the coordinates of its window.\n\nNames in files without windowed fields don't change.\n\nThe new test writes fields windowed in x, y and z on a `TripolarGrid`, with and without an immersed boundary, and with and without halos. It compares the data and the coordinates with those of the fields.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 4,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABshrErg",
+        "number": 6827,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6827"
+      }
+    ],
+    "createdAt": "2026-12-26T03:14:24Z",
+    "deletions": 16,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      },
+      {
+        "color": "c0c0c0",
+        "description": "",
+        "id": "MDU6TGFiZWwxODc2OTAxMDY1",
+        "name": "output \ud83d\udcbe"
+      }
+    ],
+    "mergedAt": "2026-12-26T18:47:19Z",
+    "number": 6830,
+    "title": "Support windowed fields on `OrthogonalSphericalShellGrid` in `NetCDFWriter`"
+  },
+  {
+    "additions": 17,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Fixes #6833.\n\n`SplitExplicitFreeSurface(grid; cfl, gravitational_acceleration)` computed its barotropic time step with the default gravitational acceleration, whatever value was passed. With a larger value the model took too few substeps for the requested CFL and could blow up; with a smaller one it took more than needed. The value is now passed on to `FixedTimeStepSize`. This also fixes the case where both `cfl` and `fixed_\u0394t` are given.\n\n**Changed behaviour:** models that set both `cfl` and a non-default `gravitational_acceleration` will now take a different number of substeps. Nothing changes with the default gravity or with `substeps`.\n\nThe new test checks that quadrupling the gravitational acceleration doubles the number of substeps, with and without `fixed_\u0394t`. It fails on `main`. `split_explicit_solver.jl` and `split_explicit_vertical_integrals.jl` pass locally on CPU.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABsik6WA",
+        "number": 6833,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6833"
+      }
+    ],
+    "createdAt": "2026-12-26T06:06:02Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      }
+    ],
+    "mergedAt": "2026-12-26T18:48:34Z",
+    "number": 6853,
+    "title": "Use the given gravitational acceleration in the split-explicit CFL"
+  }
+]
