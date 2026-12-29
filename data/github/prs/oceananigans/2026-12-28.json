@@ -1,0 +1,178 @@
+[
+  {
+    "additions": 94,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "related to #5248 ",
+    "changedFiles": 30,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-02-12T03:34:30Z",
+    "deletions": 47,
+    "labels": [
+      {
+        "color": "4682b4",
+        "description": "So things don't blow up and boil the lobsters alive",
+        "id": "MDU6TGFiZWwxMjM4MDQ4NDUw",
+        "name": "numerics \ud83e\uddee"
+      }
+    ],
+    "mergedAt": "2026-12-28T08:19:13Z",
+    "number": 5283,
+    "title": "Make SplitRungeKutta3 the default timestepper for HydrostaticFreeSurfaceModel"
+  },
+  {
+    "additions": 12,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "`OrthogonalSphericalShellGrid` kept the requested halo in `Flat` directions (the constructor had a `# TODO: support Flat directions`). With `topology = (Bounded, Bounded, Flat)` and the default `halo = (3, 3, 3)`, the grid reports a vertical halo of 3 but holds a single level, so fields end up with vertical indices that do not include `k = 1` and kernels writing there go out of bounds.\n\nThe halo of a `Flat` direction is now zero, matching `RectilinearGrid`. A unit test in `test/unit/grids.jl` checks `halo_size` and the field axes of a `Flat`-z shell grid.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-27T18:23:32Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-28T08:37:47Z",
+    "number": 6862,
+    "title": "Give Flat directions of OrthogonalSphericalShellGrid no halo"
+  },
+  {
+    "additions": 17,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "The Reactant `time_step!` override for `QuasiAdamsBashforth2TimeStepper` in `ext/OceananigansReactantExt/TimeSteppers.jl` passed the raw `\u0394t` (typically `Float64`) directly to `substep_lagrangian_particles!`, `ab2_step!`, and `step_closure_prognostics!`, unlike the generic `time_step!` in `src/TimeSteppers/quasi_adams_bashforth_2.jl` which converts it via `kernel_time_step(architecture(model.grid), model.grid, \u0394t)`.\n\nFor `Float32` models stepped with a `Float64` `\u0394t`, this promoted arithmetic inside the step kernels (`ab2_step!`, free surface stepping, etc.) to `Float64` in the compiled StableHLO IR (hundreds of `f64` array ops and significant slowdown on TPU/GPU).\n\nThis PR aligns the Reactant QAB2 `time_step!` override with `src/TimeSteppers/quasi_adams_bashforth_2.jl` by computing `kernel_\u0394t = kernel_time_step(architecture(model.grid), model.grid, \u0394t)` and passing `kernel_\u0394t` to `substep_lagrangian_particles!`, `ab2_step!`, and `step_closure_prognostics!` while keeping `\u0394t` for `tick!(model.clock, \u0394t)`.\n\nAdds a Reactant unit test verifying that stepping a `Float32` `HydrostaticFreeSurfaceModel` with `QuasiAdamsBashforth2TimeStepper` and `Float64` / `ConcreteRNumber(1.0)` `\u0394t` produces no `f64` array ops in the emitted HLO.",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-28T04:31:40Z",
+    "deletions": 3,
+    "labels": [],
+    "mergedAt": "2026-12-28T16:13:56Z",
+    "number": 6863,
+    "title": "Use `kernel_time_step` in Reactant `QuasiAdamsBashforth2TimeStepper` `time_step!`"
+  },
+  {
+    "additions": 77,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "Both `_barotropic_split_explicit_corrector!` and `_compute_split_explicit_transport_velocities!` were launched with `volume_kernel_parameters(grid)`, whose vertical range spans `-Hz+2:Nz+Hz-1`.\n\nFor grids with large vertical halos (e.g., `Hz = 8` on shallow/coarse-`Nz` configurations such as `Nz = 4`), this updates many unused vertical halo levels (`k < 0` and `k > Nz + 1`) on `Bounded` vertical topologies:\n- For `_compute_split_explicit_transport_velocities!`, transport velocities (`u\u0303`, `v\u0303`) are only needed over the interior `1:Nz` (matching `_compute_implicit_transport_velocities!` in `implicit_free_surface.jl`).\n- For `_barotropic_split_explicit_corrector!`, `fill_bottom_halo!` / `fill_top_halo!` on `Bounded` vertical topologies only ever populate `k = 0` and `k = Nz + 1` (never `k < 0` or `k > Nz + 1`), so updating beyond `0:Nz+1` (clamped for `Hz <= 1`) performs unnecessary work and, in distributed Reactant/XLA compilations, inflates halo-exchange collective-permute buffer sizes to `Nz + 2Hz - 2` levels.\n\nThis PR introduces `barotropic_corrector_kernel_parameters(grid; include_vertical_halos = false)`:\n- Horizontal bounds match `volume_kernel_parameters(grid)`.\n- Vertical bounds are `1:Nz` when `!include_vertical_halos || Tz == Flat` (used by `_compute_split_explicit_transport_velocities!`), `clamp(2 - Hz, 0, 1):clamp(Nz + Hz - 1, Nz, Nz + 1)` on `Bounded` (used by `_barotropic_split_explicit_corrector!`), and `-Hz+2:Nz+Hz-1` on `Periodic`.\n- Dispatches `ActiveInteriorIBG` to `volume_kernel_parameters(grid)` to preserve active-cells-map behavior.\n\nAdds unit tests in `test/hydrostatic_free_surface/split_explicit_vertical_integrals.jl` covering `Bounded` (`Hz = 4`, `Hz = 1`), `Periodic`, `Flat`, and verifying `barotropic_split_explicit_corrector!` updates `k = 0:Nz+1` while leaving outer vertical halos untouched.",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-28T04:39:03Z",
+    "deletions": 4,
+    "labels": [],
+    "mergedAt": "2026-12-28T16:14:06Z",
+    "number": 6864,
+    "title": "Avoid updating unused vertical halos in `SplitExplicitFreeSurface` barotropic corrector"
+  },
+  {
+    "additions": 111,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "## Motivation\n\n`ConformalCubedSphereGrid` currently produces six distinct panel types across its six regions:\n\n1. `default_rotations` contains four concrete `Rotations` types (`RotXY`, `RotYX`, `RotZ`, `RotZX`), so `grid.region_grids` is a heterogeneous 6-tuple of four distinct `OrthogonalSphericalShellGrid` types.\n2. `CubedSphereRegionalConnectivity{S, FS, R}` encodes `side`, `from_side`, and `rotation` in type parameters, so odd and even panels have different `FieldBoundaryConditions` types even when rotations are normalized.\n\nAs a result, `getregion(field, r::Int)` and `getregion(model, r::Int)` infer a multi-way `Union` across panel types, forcing Julia to compile panel-level kernels and model operations (halo fills, advection, substeps, `set!`) up to 6x (or 2x even when rotations are manually normalized). On a 6-panel Breeze compressible atmosphere (`ConformalCubedSphereGrid`), normalizing connectivity alone reduces CPU build + `set_rest_state!` compile time by 35.5% (2,138.6 s to 1,378.6 s on Julia 1.11.3 `-O0`).\n\n## Changes\n\nIn `src/MultiRegion/cubed_sphere_connectivity.jl`:\n\n- Normalize `default_rotations` via `map(RotMatrix3{Float64}, (...))` so all six panels share one concrete `CubedSphereConformalMapping{RotMatrix3{Float64}, ...}` / `OrthogonalSphericalShellGrid` type.\n- Make `CubedSphereRegionalConnectivity` a concrete non-parametric `isbits` struct storing `rank::Int`, `from_rank::Int`, and `UInt8`-encoded `_side`, `_from_side`, and `_rotation`.\n- Preserve full constructor, property (`propertynames(c, private=false)` and `getproperty`), and printing backwards compatibility: `CubedSphereRegionalConnectivity(rank, from_rank, side, from_side, rotation=nothing)` accepts the same `West()`/`East()`/`South()`/`North()` and `nothing`/`\u21ba()`/`\u21bb()` arguments, `.rank` and `.from_rank` remain direct `Int` field reads for GPU/Reactant kernels, and `summary`/`show` output matches existing doctests.\n- Add unit tests in `test/multi_region/cubed_sphere.jl` covering `isbits`, uniform types across `R=1` and `R=2`, `getproperty`/`propertynames`/`show`, and single-type `getregion` inference.\n\n## Verification\n\n- Verified locally on Julia 1.12 against `main` (`05333f0bd424`):\n  - All 29 cubed-sphere connectivity, uniformity, `show`/`summary`, and `CenterField`/`XFaceField`/`YFaceField` halo-fill checks pass.\n  - Zero method ambiguities (`detect_ambiguities(Oceananigans; recursive=true)`), zero implicit/stale/bad-qualified/self-qualified `ExplicitImports` issues.\n- Verified on Breeze/DESM CPU atmosphere build + `set_rest_state!`: `getregion(atm.model, Int)` union count dropped 2 to 1 and total time dropped from 2,138.6 s to 1,378.6 s (-35.5%).\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-28T06:19:03Z",
+    "deletions": 25,
+    "labels": [],
+    "mergedAt": "2026-12-28T19:15:03Z",
+    "number": 6868,
+    "title": "Make `CubedSphereRegionalConnectivity` non-parametric and normalize `default_rotations` to `RotMatrix3{Float64}`"
+  },
+  {
+    "additions": 88,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "`update_hydrostatic_pressure!` was launched with `surface_kernel_parameters(grid)` (`-Hx+2:Nx+Hx-1, -Hy+2:Ny+Hy-1`), computing the full vertical buoyancy/EOS integral across nearly the entire horizontal halo width.\n\nHowever, every consumer of `pHY\u2032` (`\u2202x\u1da0\u1d9c\u1d9c` / `\u2202y\u1d9c\u1da0\u1d9c` in hydrostatic and nonhydrostatic momentum tendencies, as well as `store_stage_slow_forcing!`) only reads `pHY\u2032` up to one cell outside the horizontal interior (`0:Wx+1, 0:Wy+1`), matching `buffer_p_kernel_parameters` in `compute_nonhydrostatic_buffer_tendencies.jl`. For large halos (e.g., `Hx = Hy = 8` for high-order WENO), computing `pHY\u2032` over `surface_kernel_parameters` does substantial redundant equation-of-state work and forces tracer halo reads far beyond the needed 1-cell margin (increasing distributed halo exchange sizes under Reactant/XLA).\n\nThis PR introduces `horizontally_extended_surface_kernel_parameters(grid)` in `Grids`, alongside `horizontally_extended_interior_kernel_parameters`:\n- Returns `KernelParameters(ii, jj)` with `0:Wx+1` / `0:Wy+1` (or `1:Wx` / `1:Wy` on `Flat` dimensions) using `worksize(grid)`, so `RightFaceFolded` tripolar grids automatically include the extra fold row (`0:Ny+2`).\n- On an `ActiveZColumnsIBG`, returns a contiguous view of the active column map that covers the extended surface and skips immersed columns. To make this possible, `build_active_z_columns` now stores the columns of the extended surface ring first, then the interior columns, then the remaining columns with an active node (ported from #6767).\n- Is the default `parameters` in `update_hydrostatic_pressure!`, `compute_auxiliaries!` (`NonhydrostaticModel`), and `update_state!` (`HydrostaticFreeSurfaceModel`).\n\nAdds unit tests in `test/unit/hydrostatic_pressure.jl` covering `RectilinearGrid`, `Flat` x, `TripolarGrid(; fold_topology=FaceFolded)`, `ImmersedBoundaryGrid(; active_cells_map=true)` (the extended view contains the interior columns and stays within `0:Nx+1, 0:Ny+1`), and verifying that `update_hydrostatic_pressure!` populates `0:Nx+1, 0:Ny+1, 0:Nz+1` while leaving outer horizontal halos untouched.\n",
+    "changedFiles": 7,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-28T04:44:04Z",
+    "deletions": 14,
+    "labels": [],
+    "mergedAt": "2026-12-28T19:57:27Z",
+    "number": 6865,
+    "title": "Restore 1-cell horizontal halo bounds (`p_kernel_parameters`) for `update_hydrostatic_pressure!`"
+  },
+  {
+    "additions": 7,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "\"GPU - \ud83e\udd3a distributed_hydrostatic_model tests\" has been failing on `main` since at least 16 December, always at the same check on the same rank ([latest `main` build](https://buildkite.com/clima/oceananigans-distributed/builds/16485)):\n\n```\nserial vs distributed [Partition{Nothing, Fractional{NTuple{4, Float64}}, Nothing}]: Test Failed at test/mpi/split_explicit_boundaries.jl:108\n  Expression: all(isapprox.(vp, vs))\n```\n\nThe setup is symmetric about y = 0.5, so `v` cancels there and only round-off is left. On that rank the smallest nonzero `|v|` is 7e-19, while the largest is 1.5e-2. The elementwise `isapprox` has no `atol`, so any difference in round-off at those points fails it. On CPU the serial and distributed results are bitwise equal, which is why only the GPU job fails.\n\nThis PR compares each field relative to its largest value instead, in the testset that fails.\n\nThe test passes on 4 CPU ranks. With the halo refill between substeps switched off, which is what this testset guards against, it still fails, as it should. I could not run it on a GPU: the round-off explanation comes from the CPU values, and this PR's GPU job is the real check.\n\nThe same failure is what makes that job red on #5584, #6829 and #6831.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-28T05:17:54Z",
+    "deletions": 3,
+    "labels": [
+      {
+        "color": "76b900",
+        "description": "Where Oceananigans gets its powers from",
+        "id": "MDU6TGFiZWwxMjQ3MDYzMDcz",
+        "name": "GPU \ud83d\udc7e"
+      },
+      {
+        "color": "708090",
+        "description": "Tests get priority in case of emergency evacuation",
+        "id": "MDU6TGFiZWwxMjQ3MDY0MTMx",
+        "name": "testing \ud83e\uddea"
+      },
+      {
+        "color": "7407c6",
+        "description": "Our plan for total cluster domination",
+        "id": "MDU6TGFiZWwxODI2Mzk1NzA2",
+        "name": "distributed \ud83d\udd78\ufe0f"
+      },
+      {
+        "color": "22d123",
+        "description": "Select this label to run the Distributed Buildkite tests",
+        "id": "LA_kwDOCRy_aM8AAAACrtl4lA",
+        "name": "Launch Distributed Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-28T22:15:29Z",
+    "number": 6867,
+    "title": "Fix the distributed split-explicit test that fails on GPU"
+  },
+  {
+    "additions": 283,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "### Motivation\n\nOn `ReactantState`, several split-explicit hydrostatic free-surface kernels currently compute over horizontal halo regions that are immediately overwritten or never read:\n\n1. **Velocity halo fill & barotropic corrector**: `fill_halo_regions!((u, v))` runs before `correct_barotropic_mode!`, forcing `compute_barotropic_mode!` and `_barotropic_split_explicit_corrector!` to run over halo points (`surface_kernel_parameters` / `barotropic_corrector_kernel_parameters`). Deferring `fill_halo_regions!((u, v))` until after barotropic correction (and radiating-boundary correction) lets the corrector run strictly on the interior (`:xy` / `:xyz`) and lets XLA hoist/shrink the trailing velocity halo wrap out of the time-step loop.\n2. **Split-explicit transport velocity extents**: `update_transport_velocities!` copies full haloed parent arrays via `copyto!`, and `compute_transport_velocities!` computes `U\u0305, V\u0305, u\u0303, v\u0303, w\u0303` over extended halo ranges even though tracer advection only reads `u\u0303` on `1:Nx+1 \u00d7 1:Ny`, `v\u0303` on `1:Nx \u00d7 1:Ny+1`, and `w\u0303` on `1:Nx \u00d7 1:Ny` (when not using `ZStarCoordinate` or `BoundsPreservingWENO`). Computing exact face extents for `u\u0303`/`v\u0303` and `:xy` for `w\u0303` eliminates unnecessary halo work and breaks dead loop-carried halo dependencies.\n3. **Diagnostic vertical velocity `w` in `update_state!`**: Computing `update_vertical_velocities!` over `surface_kernel_parameters` reads halo velocities across shards on every step even though `w` is only read in halos by `compute_closure_fields!`. On `ReactantState` (when not using `ZStarCoordinate`), computing `w` on `:xy` and calling `fill_halo_regions!(model.velocities.w, ...)` before `compute_closure_fields!` avoids redundant halo continuity work.\n\nAll changes are in `ext/OceananigansReactantExt/split_explicit_halo_extents.jl` and apply to serial `ReactantState` and `ShardedDistributed` only. CPU/GPU and Reactant + MPI keep the existing code. They are guarded against `ActiveInteriorIBG`, `Open` sides, `ZStarCoordinate`, non-split-explicit free surfaces, and `BoundsPreservingWENO`.\n\n### Changes\n\n- `src/` gains dispatch hooks whose default methods are the existing code: `fill_velocity_halos_before_correction!`, `fill_velocity_halos_after_correction!`, `barotropic_split_explicit_corrector_parameters`, `vertical_velocity_kernel_parameters`, `fill_vertical_velocity_halos!`, and `update_transport_velocities!(model, free_surface)`.\n- `ext/OceananigansReactantExt/split_explicit_halo_extents.jl` defines the Reactant methods of these hooks and the narrowed transport kernels.\n\n### Verification\n\n- **Oceananigans QA**:\n  - `detect_ambiguities(Oceananigans; recursive=true)`: 0 ambiguities\n  - `Aqua.test_piracies` across all submodules: 0 piracies\n  - All 5 `ExplicitImports` checks on both `Oceananigans` (`43/43`) and `OceananigansReactantExt` (`6/6`): pass\n- **`Float64` numerical parity (`CPU()` unmodified vs `ReactantState()`)** across 5\u201310 steps with non-zero initial velocity/temperature/salinity fields (`u, v, w, T, S, \u03b7`):\n  - `QuasiAdamsBashforth2` + `SplitExplicitFreeSurface`: `max rel <= 2.40e-17` (and `<= 1.06e-16` over 10 steps on GB-25 `baroclinic_instability_model`)\n  - `QuasiAdamsBashforth2` + `SplitExplicitFreeSurface` + `VerticalScalarDiffusivity`: `0.000e+00`\n  - `SplitRungeKutta3` + `SplitExplicitFreeSurface`: `0.000e+00`\n  - `SSPRungeKutta3` + `SplitExplicitFreeSurface`: `0.000e+00`\n  - `QuasiAdamsBashforth2` + `ExplicitFreeSurface`: `0.000e+00`\n  - `QuasiAdamsBashforth2` + `SplitExplicitFreeSurface` + `ZStarCoordinate`: `0.000e+00`\n  - `QuasiAdamsBashforth2` + `SplitExplicitFreeSurface` + `ImmersedBoundaryGrid`: `0.000e+00`\n- **GB-25 sharded loop (2\u00d72 devices, `Nz=4`, combined with EnzymeAD/Enzyme-JAX#4489 and EnzymeAD/Enzyme-JAX#4490)**:\n  - `0` `all-to-all`, `0` `all-reduce`, `0` `all-gather`, `0` `reduce-scatter`, `0` `gather`, `0` `scatter` across CPU, GPU (H100), and TPU (Ghostfish).\n  - While-body `collective-permute` count/bytes drop from `164 (309.4 KiB)` to `140 (103.9 KiB)` (`-66.4%` bytes; `-16` CPs and `-37.4%` bytes vs Oceananigans `0.96.36`).\n  - GPU H100 PTX lines drop from `37,924` to `24,178` (`-36.2%`).\n\n",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-28T18:57:12Z",
+    "deletions": 14,
+    "labels": [],
+    "mergedAt": "2026-12-28T23:40:14Z",
+    "number": 6873,
+    "title": "Avoid over-computing velocity and transport halos on Reactant"
+  }
+]
