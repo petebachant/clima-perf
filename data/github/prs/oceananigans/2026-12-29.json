@@ -1,0 +1,295 @@
+[
+  {
+    "additions": 35,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "On a distributed `TripolarGrid`, fields on the fold rank (the northernmost row of ranks) lose their immersed boundary condition.\n\n`inject_halo_communication_boundary_conditions` for `MPITripolarGridOfSomeKind` swaps the fold rank's north boundary condition for the zipper through `with_north_bc`, which rebuilds the `FieldBoundaryConditions` from `west`, `east`, `south`, `north`, `top` and `bottom` but omits `immersed`. The field then falls back to the default immersed boundary condition, so every immersed-boundary flux is silently dropped on that rank \u2014 an immersed bottom drag, for instance. Other ranks are unaffected, because `north_zipper_bc` returns `nothing` there and `with_north_bc` leaves their boundary conditions alone; serial grids are unaffected too. Both slab (`Partition(1, Ry)`) and pencil (`Partition(Rx, Ry)`) partitions are affected.\n\nThis showed up as 1-rank and 2-rank runs of a tripolar ocean with quadratic bottom drag disagreeing over the whole fold rank: from identical velocities, one tendency evaluation gave an immersed-drag contribution of exactly zero on every fold-rank cell above an immersed bottom, and the expected nonzero value on one rank. Checking the fields then showed `u.boundary_conditions.immersed` and `v.boundary_conditions.immersed` as `DefaultBoundaryCondition` on the fold rank only.\n\n### Fix\n\nPass `immersed = local_bcs.immersed` in `with_north_bc` (`src/OrthogonalSphericalShellGrids/distributed_tripolar_grid.jl`).\n\n### Test\n\nA new testset in `test/distributed/tripolar.jl` builds a `HydrostaticFreeSurfaceModel` on a distributed immersed `TripolarGrid` with an `ImmersedBoundaryCondition(bottom = FluxBoundaryCondition(...))` on `u` and `v`, on 4 ranks with `Partition(1, 4)` and `Partition(2, 2)`, for each fold topology, and checks on every rank that `u` and `v` still carry that immersed boundary condition. Without the fix it fails on the fold ranks (checked for `(CenterFolded, UPivot)`: rank 3 of `Partition(1, 4)`, ranks 1 and 3 of `Partition(2, 2)`); with it, it passes on all ranks for `(CenterFolded, UPivot)`, `(CenterFolded, TPivot)` and `(FaceFolded, FPivot)`.\n\nBeyond this test, on Oceananigans 0.116.1 with the same one-line change, 1-rank and 2-rank runs on a tripolar grid with immersed quadratic drag agree bitwise after one tendency evaluation, one `SplitRungeKutta3` step and three `QuasiAdamsBashforth2` steps, apart from the two issues below.\n\n### Related but separate (not addressed here)\n\n- On a serial `TripolarGrid` the y topology (`TwoSided{Closed, CenterFolded}`) is not among the topologies that `Grids/inactive_node.jl` treats as bounded, so the southern edge is not a wall (`v \u2260 0` at `j = 1`), whereas rank 0 of a distributed grid (`TwoSided{Closed, Connected}`) does treat it as one. This may be what the TODO in `analytical_immersed_tripolar_grid` (`test/setup/distributed_tests_utils.jl`) about having to mask the southernmost row is pointing at.\n- `u` is NaN at the two fold pivot points (`i = 1` and `i = Nx \u00f7 2 + 1` at `j = Ny`) when those cells are wet.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-07T16:46:01Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-29T04:42:35Z",
+    "number": 6476,
+    "title": "Keep the immersed boundary condition on the fold rank of a distributed TripolarGrid"
+  },
+  {
+    "additions": 254,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "This is take 2 on #5502: output writers now slice off halos right before writing, rather than when the writer is constructed.\n\n### The problem\n\nWith `with_halos = false`, outputs were sliced to the interior at construction, and then computed on the sliced field. Computing a field also fills its halos, which no longer exist. On a distributed `TripolarGrid` this throws a `BoundsError` for any computed output:\n\n```julia\narch = Distributed(CPU(), partition=Partition(2, 2))\ngrid = TripolarGrid(arch; size=(20, 20, 2), z=(-1000, 0), halo=(4, 4, 4))\nmodel = HydrostaticFreeSurfaceModel(grid; tracers=:c, buoyancy=nothing, free_surface=ExplicitFreeSurface())\nwriter = JLD2Writer(model, (; d=Field(model.tracers.c + 1)); filename=\"test\",\n                    schedule=IterationInterval(1), with_halos=false)\nOceananigans.write_output!(writer, model) # BoundsError on main\n```\n\nSerial runs and distributed `LatitudeLongitudeGrid` runs are not affected.\n\n### The fix\n\n- `construct_output` always keeps the halos. User `indices` are still applied at construction, so a 2D slice of a 3D output is still computed only on that slice.\n- `fetch_and_convert_output` slices the fetched array down to the region that is written. This covers `JLD2Writer`, `NetCDFWriter` and `ZarrWriter`, including time averages, `TimeDerivative` and `FilteredTimeInterval`.\n- The indices, sizes and dimensions saved in the files still describe the written region.\n- Multi-region fields are still sliced at construction.\n\n### Behavior changes\n\n- With `with_halos = false`, `parent` of a writer's output now includes halos.\n- Checkpoints saved in the middle of an averaging window by earlier versions hold halo-free arrays. These are restored into the interior, and a size that doesn't match throws a `DimensionMismatch`.\n\n### Tests\n\n- A distributed `TripolarGrid` test of all three writers for each fold topology, which fails on `main`.\n- Serial tests of deferred slicing in `JLD2Writer` and of restoring halo-free time averages.\n\nTested locally on CPU only.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 15,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-05-14T10:28:27Z",
+    "deletions": 29,
+    "labels": [
+      {
+        "color": "c0c0c0",
+        "description": "",
+        "id": "MDU6TGFiZWwxODc2OTAxMDY1",
+        "name": "output \ud83d\udcbe"
+      },
+      {
+        "color": "22d123",
+        "description": "Select this label to run the Distributed Buildkite tests",
+        "id": "LA_kwDOCRy_aM8AAAACrtl4lA",
+        "name": "Launch Distributed Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T05:24:22Z",
+    "number": 5584,
+    "title": "Defer halo slicing until very end in output writers"
+  },
+  {
+    "additions": 256,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "This PR removes dead code and merges exact duplicates across `src/` and `ext/`. It should not change results: no public name is removed and no numerics are touched. It comes from a pass through every file in both folders.\n\n## What changes\n\n- **Commented-out code**, mainly about 300 lines in `OceananigansEnzymeExt.jl` and the old immersed flux-divergence sketch in `immersed_boundary_condition.jl`.\n- **Unused code**: `Advection/reconstruction_coefficients.jl` and `Advection/stretched_weno_smoothness.jl` (no scheme uses them), unused operators in `TurbulenceClosures` and `Operators`, unused helpers in `MultiRegion`, an empty Reactant module, and unused aliases and imports.\n- **Duplicate methods merged into one**: windowed time averages, preconditioner right-hand sides, the split-explicit transport velocity correction, `we_can_regrid_in_*`, the `*spacings` operations, no-op halo fills, and unions that listed their own subtypes.\n- **Hand-written code replaced by existing helpers**: `join`, `something`, `Adapt.@adapt_structure`, `constructor_arguments`, `reduced_dimensions`.\n\nI left alone code that active PRs are rewriting (Coriolis schemes, z-star grid stepping, the AB2 velocity step, the distributed zipper). Some small textual overlaps with open PRs remain, mostly in `using` lines and deleted comments.\n\n## Checks\n\nRun locally on CPU with Julia 1.13:\n\n- The default test suite and the Reactant, Enzyme, Makie and distributed groups pass. The one exception is `distributed/configuration`, which fails on my machine in the same way on unmodified `main`.\n- The MPI groups pass on 4 ranks: distributed, solvers, hydrostatic model, both regression groups and both vertical-coordinate groups.\n- 80 output fields from a set of short runs are bitwise identical to `main`.\n- There are no new method ambiguities. No removed name is used by Breeze, ClimaOcean, ClimaSeaIce, NumericalEarth, OceanBioME or Oceanostics.\n\nThe changes to the CUDA, AMDGPU, NCCL and oneAPI extensions could not be run locally, so they rely on GPU CI.\n\n## Self-review\n\nClean against the checklist in `restriction-rules.md`, after restoring one line in `show` for `Distributed` that a test showed was needed and dropping imports that became unused.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 164,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-26T05:58:32Z",
+    "deletions": 2474,
+    "labels": [
+      {
+        "color": "808000",
+        "description": "Paying off technical debt",
+        "id": "MDU6TGFiZWwxMjI2NzM3MDA1",
+        "name": "cleanup \ud83e\uddf9"
+      },
+      {
+        "color": "22d123",
+        "description": "Select this label to run the Distributed Buildkite tests",
+        "id": "LA_kwDOCRy_aM8AAAACrtl4lA",
+        "name": "Launch Distributed Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T07:35:13Z",
+    "number": 6852,
+    "title": "Remove dead code and merge duplicate methods in src and ext"
+  },
+  {
+    "additions": 29,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Fixes #6828\n\nOn a 2D partition, filling the halos of a field that is reduced in x or y threw a `BoundsError`, because the communication buffers assumed that the field has `Nx` or `Ny` points in the reduced direction.\n\nThese fields now use a `OneDBuffer`, which covers the full extent of the field in the other direction, and no corner buffers, since they have no corners. Buffers for other fields don't change.\n\nThis also makes `NetCDFWriter` work on 2D partitions with the default `include_grid_metrics = true`, together with the fix for #6826.\n\nThe new test compares the filled halos of fields reduced in x and in y with their global positions, on slab and 2D partitions.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABshrGQw",
+        "number": 6828,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6828"
+      }
+    ],
+    "createdAt": "2026-12-26T03:14:29Z",
+    "deletions": 4,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      },
+      {
+        "color": "7407c6",
+        "description": "Our plan for total cluster domination",
+        "id": "MDU6TGFiZWwxODI2Mzk1NzA2",
+        "name": "distributed \ud83d\udd78\ufe0f"
+      },
+      {
+        "color": "22d123",
+        "description": "Select this label to run the Distributed Buildkite tests",
+        "id": "LA_kwDOCRy_aM8AAAACrtl4lA",
+        "name": "Launch Distributed Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T11:57:59Z",
+    "number": 6831,
+    "title": "Fill halos of fields reduced in x or y on 2D partitions"
+  },
+  {
+    "additions": 11,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Picking up a simulation with `ExplicitFreeSurface` from a checkpoint used to fail, because `restore_prognostic_state!` accessed `restored.\u03b7` instead of `restored.displacement`. That was fixed in #6111, but no test covers it.\n\nThis PR generalizes the `ImplicitFreeSurface` checkpointing test to `test_checkpointing_free_surface(arch, free_surface, timestepper)`, and also runs it for `ExplicitFreeSurface` with `QuasiAdamsBashforth2` and `SplitRungeKutta3`.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-11-30T13:17:17Z",
+    "deletions": 7,
+    "labels": [],
+    "mergedAt": "2026-12-29T14:08:31Z",
+    "number": 6622,
+    "title": "Test checkpointing with `ExplicitFreeSurface`"
+  },
+  {
+    "additions": 1,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "The SISSA thesis repository linked in `docs/src/index.md` returns 403 to the link checker, which fails the documentation build on `main` and on open PRs. This PR adds it to `linkcheck_ignore`.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-29T14:00:50Z",
+    "deletions": 0,
+    "labels": [],
+    "mergedAt": "2026-12-29T16:53:53Z",
+    "number": 6891,
+    "title": "Skip `iris.sissa.it` in the docs link check"
+  },
+  {
+    "additions": 24,
+    "author": {
+      "id": "MDQ6VXNlcjUwNjI0NTIx",
+      "is_bot": false,
+      "login": "xkykai",
+      "name": "Xin Kai Lee"
+    },
+    "body": "Closes #6881.\n\nThe `Field` constructor for distributed tripolar grids now windows its boundary conditions with `indices`, as the constructor for other distributed grids does. A field windowed in y on a grid partitioned in y no longer communicates rows that its data does not have.\n\nFields windowed in only one horizontal direction still throw a `BoundsError` when the grid is partitioned in both x and y. This also happens on a `LatitudeLongitudeGrid` and is not addressed here.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABth6mKw",
+        "number": 6881,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6881"
+      }
+    ],
+    "createdAt": "2026-12-29T04:59:51Z",
+    "deletions": 0,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      },
+      {
+        "color": "7407c6",
+        "description": "Our plan for total cluster domination",
+        "id": "MDU6TGFiZWwxODI2Mzk1NzA2",
+        "name": "distributed \ud83d\udd78\ufe0f"
+      },
+      {
+        "color": "c3d657",
+        "description": "",
+        "id": "MDU6TGFiZWwxODkwNDMyNDEw",
+        "name": "boundary conditions \ud83c\udfd3"
+      }
+    ],
+    "mergedAt": "2026-12-29T18:45:12Z",
+    "number": 6882,
+    "title": "Window the boundary conditions of fields on a distributed TripolarGrid"
+  },
+  {
+    "additions": 64,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Fixes #6826\n\nOn `Distributed` architectures, `NetCDFWriter` now adds `_rank0`, `_rank1`, ... to its filename, as `JLD2Writer` and `Checkpointer` already do. Before, all ranks opened the same file and all but one failed with a \"Permission denied\" error.\n\n**Behavior change:** scripts that work around this by putting the rank in `filename` will now get it twice, for example `output_rank0_rank0.nc`.\n\nOn 2D partitions, the default `include_grid_metrics = true` also needs the fix for #6828.\n\nThe new test runs `NetCDFWriter` on 4 ranks and checks the data and coordinates in each file. Combining the files of the ranks into a global `FieldTimeSeries`, as is possible for JLD2 output, is not part of this PR.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 4,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABshrDEA",
+        "number": 6826,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6826"
+      }
+    ],
+    "createdAt": "2026-12-26T03:14:20Z",
+    "deletions": 0,
+    "labels": [
+      {
+        "color": "ffbb11",
+        "description": "Even a perfect program still has bugs",
+        "id": "MDU6TGFiZWwxMDg5ODE0MjU2",
+        "name": "bug \ud83d\udc1e"
+      },
+      {
+        "color": "7407c6",
+        "description": "Our plan for total cluster domination",
+        "id": "MDU6TGFiZWwxODI2Mzk1NzA2",
+        "name": "distributed \ud83d\udd78\ufe0f"
+      },
+      {
+        "color": "c0c0c0",
+        "description": "",
+        "id": "MDU6TGFiZWwxODc2OTAxMDY1",
+        "name": "output \ud83d\udcbe"
+      },
+      {
+        "color": "22d123",
+        "description": "Select this label to run the Distributed Buildkite tests",
+        "id": "LA_kwDOCRy_aM8AAAACrtl4lA",
+        "name": "Launch Distributed Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T22:46:04Z",
+    "number": 6829,
+    "title": "Add the rank to the filename of a distributed `NetCDFWriter`"
+  },
+  {
+    "additions": 288,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "## Summary\n\nTwo cleanups to Yin-Yang halo reconstruction in `src/MultiRegion/` that eliminate false cross-panel data dependencies and all `stablehlo.scatter` operations in Yin-Yang halo fills under Reactant, without introducing any sharding constructs or changing the fields of `YinYangInterpolationTable` (staying compatible with #6782):\n\n1. **Interpolate both panels before writing either (panel-order independence)**:\n   - Previously, `interpolate_receivers!` looped `for r in 1:2` and wrote directly into `field.data[r]` during each panel's kernel. Although donor stencils only read interior cells, the compiler saw panel 2's gathers reading the tensor produced by panel 1's write, serializing the two panels.\n   - Now both scalar and vector `(u, v)` `interpolate_receivers!` compute both panels' interpolated values into per-panel scratch buffers (`KA.allocate(device(architecture(panel)), eltype(data), (length(table), length(ks)))`) before writing either panel. Under Reactant, the scratch buffers fuse into `slice` + `reshape` with zero heap allocations and zero cross-panel dependence (panel 2's gathers read panel 1's pre-fill tensor directly).\n2. **Write horizontal halos as four disjoint rectangular strips (eliminating `stablehlo.scatter`)**:\n   - Added `halo_strips((Nx, Ny), (Hx, Hy))` (south, north, west, east) in `yin_yang_masks.jl` and ordered `halo_nodes` strip-by-strip in column-major order per strip.\n   - `fill_halo_regions!` writes each strip via an affine 3D kernel `_write_yin_yang_halo_strip!` (`c[i, j, k] = buf[n, k - k\u2080 + 1]`), lowering to `stablehlo.concatenate` / `stablehlo.dynamic_update_slice` instead of `stablehlo.scatter`.\n   - For immersed vector fields (`ImmersedBoundaryGrid`), `mask_yin_yang_halo_strip!` masks only the maskable sub-rectangle of each strip (`i \u2265 2 - Hx` for `Face` in `x`, `j \u2265 2 - Hy` for `Face` in `y`), keeping `bottom_cell_index` accesses purely affine (`stablehlo.slice`) and eliminating the 8 mask `stablehlo.gather` ops that `max(i, 2 - H)` previously triggered.\n   - `fill_dependent_nodes!` continues using the flat receiver list (`FlatReceivers()`) and benefits from panel-order-independent buffering; `_interpolate_yin_yang_scalar!` and `_interpolate_yin_yang_vector_component!` remain intact for `yin_yang_remapping.jl`.\n\n## StableHLO IR (`raise=true, raise_first=true, optimize=true`)\n\nMeasured on a 48\u00d716\u00d78 `YinYangGrid{Float32}` (halo `(3, 3, 3)`):\n\n| Call | Before (lines / gathers / scatters) | After (lines / gathers / scatters) |\n| --- | --- | --- |\n| `fill_halo_regions!(c)` | 408 / 32 / 2 | 420 / 32 / **0** (and 0 panel-1\u2192panel-2 dep) |\n| `fill_halo_regions!((u, v))` | 1491 / 128 / 4 | 1509 / 128 / **0** |\n| `fill_halo_regions!(c)` (immersed) | 1344 / 64 / 2 | 1356 / 64 / **0** |\n| `fill_halo_regions!((u, v))` (immersed) | 1625 / 136 / 4 | 1772 / **128** / **0** |\n| `fill_dependent_nodes!(c)` | 395 / 32 / 2 | 396 / 32 / 2 (now panel-order independent) |\n| `fill_dependent_nodes!((u, v))` | 1487 / 128 / 4 | 1489 / 128 / 4 (now panel-order independent) |\n\n## Testing\n\n- Added strip-ordering and panel-order independence tests (scalar and vector, halos and dependent nodes) to `test/multi_region/yin_yang_halos.jl`.\n- Passed `test/multi_region/yin_yang_{grid,halos,immersed,remap,models}.jl` (341/341 tests).\n- Verified full-parent CPU vs Reactant numerical parity (including vertical halos, scalar/vector, immersed/non-immersed, and dependent nodes; max diff `\u2264 3.6e-7` in `Float32`).\n- Passed `ExplicitImports` (all 5 checks on `Oceananigans`) and `No Core.Box` scan on `Oceananigans.MultiRegion`.",
+    "changedFiles": 8,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-27T01:55:52Z",
+    "deletions": 20,
+    "labels": [],
+    "mergedAt": "2026-12-29T23:15:09Z",
+    "number": 6861,
+    "title": "Interpolate both Yin-Yang panels before writing and write halos as disjoint strips"
+  }
+]

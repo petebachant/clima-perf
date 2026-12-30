@@ -1,0 +1,207 @@
+[
+  {
+    "additions": 18,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "\n\nThe radar reflectivity factor is the sixth moment of the size distribution in diameter (mm\u2076 m\u207b\u00b3). `radar_reflectivity_1M` computes it in this way. `radar_reflectivity_2M` used the sixth moment in radius with the same normalization of 1 mm\u2076 m\u207b\u00b3, which is 64 times smaller, so it was 18.06 dB too low.\n\nThis PR computes the 2-moment reflectivity from the sixth moment in diameter. The documentation now defines the reflectivity factor and its normalization in diameter for both schemes, and cites the paper.\n\n**Change of results:** the 2-moment reflectivity rises by 18.06 dB, except where the lower limit of -150 dBZ applies. For the raindrop distribution of Marshall and Palmer at a rain rate of 1 mm/h, the function returns 24.7 dBZ, which is their value of 296 mm\u2076 m\u207b\u00b3; before, it returned 6.6 dBZ. A new test checks this case. The process rates and the effective radius do not change.\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-23T07:27:35Z",
+    "deletions": 12,
+    "labels": [
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T00:45:53Z",
+    "number": 890,
+    "title": "fix(diagnostics)!: compute the 2-moment radar reflectivity from the sixth moment in diameter"
+  },
+  {
+    "additions": 842,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "Add types that describe a population of cloud droplets, raindrops or P3 ice with the same structure. The information is divided by what it depends on:\n\n| Question | Type | Depends on |\n| --- | --- | --- |\n| What is one particle? | `SphericalParticle`, `IceParticleLaw` | parameters |\n| How are the sizes distributed? | `ExponentialShape`, `GeneralizedGammaShape`, `GammaShape` | parameters |\n| Which mean masses are allowed? | `MeanMassLimits` | parameters |\n| What kind of particles are they? | `ParticleCategory`: a particle, a shape and the limits | parameters |\n| How many particles of each size are there? | `SizeDistribution` | parameters and the state |\n\nA **category** has everything that does not depend on the state, and it is built once. A **size distribution** adds the moments of the state, per volume of air. It stores the number `N\u0304` and the mean particle mass `x\u0304`, and the other properties follow from these.\n\nAll distributions have the form `n(D) dD = N\u0304 \u03c6(\u03b4) d\u03b4` with `\u03b4 = D / D\u2093`. The scale `D\u2093` is the diameter of a sphere with the mean particle mass, with the density of solid ice for ice. The normalized distribution `\u03c6(\u03b4) \u221d (\u039b\u03b4)^\u03bc exp(-(\u039b\u03b4)^\u03b3)` is the probability density of `\u03b4`. It is constant for cloud and rain, and for ice `\u039b` and `\u03bc` depend on the state.\n\n```julia\nrain = ParticleCategory(Rain, toml_dict)                                # once\nice = ParticleCategory(ParametersP3(toml_dict); terminal_velocity)\n\nd_rain = SizeDistribution(rain, (; L, N))                               # for each state\nd_ice = SizeDistribution(ice, (; L, N, L_rim, B_rim))\n```\n\nThis PR only introduces the types, their names and this structure. The process rates do not use them yet, so no result changes.\n\n## How the rates will use this\n\n```mermaid\nflowchart LR\n    subgraph step[\"For every state\"]\n        S[\"Moments<br/>L, N<br/>ice: also L_rim, B_rim\"] --> D[\"<b>SizeDistribution</b><br/>number, mean mass,<br/>rime of the ice\"]\n        D --> R[\"Ice with lookup tables:<br/>table reads\"]\n        D --> Q[\"Ice without lookup tables:<br/>size thresholds,<br/>\u039b and \u03bc of the ice,<br/>integrals over the particles\"]\n        D --> F[\"Cloud and rain:<br/>closed forms\"]\n        R --> M[\"Fall speeds<br/>and process rates\"]\n        Q --> M\n        F --> M\n    end\n    subgraph setup[\"Once, at setup\"]\n        P[\"Parameters\"] --> C[\"<b>ParticleCategory</b><br/>cloud, rain, ice\"]\n        C --> B[\"At every table point:<br/>size thresholds,<br/>\u039b and \u03bc of the ice,<br/>integrals over the particles\"]\n        B --> T[\"Lookup tables<br/>for ice\"]\n    end\n    C --> D\n    T --> R\n    classDef quad fill:#fde2c8,stroke:#c2701c,color:#1f2328\n    class Q,B quad\n```\n\nThe two types in bold are new in this PR. The two orange boxes contain the same steps, with integrals by quadrature: without lookup tables they run for every state, and with them they run once, at every table point.\n\n| | Cloud and rain | P3 ice with lookup tables | P3 ice with quadrature |\n| --- | --- | --- | --- |\n| **Once, at setup** | category, with the constants of `\u03c6` | category and lookup tables | category and quadrature rule |\n| **For every state** | `SizeDistribution`, then closed forms | `SizeDistribution`, then table reads | `SizeDistribution`, then size thresholds, a solve for `\u039b` and `\u03bc`, and integrals |\n\nThe first step for every state, the `SizeDistribution`, is the same for all particles.\n\nA rate then takes size distributions instead of the parameters and moments that define them:\n\n```julia\n# now: the rate limits the mean droplet mass itself\nautoconversion(acnv, pdf_c, q_lcl, q_rai, \u03c1, N_lcl)\n\n# second PR: the limits are already applied, and the rate contains only its own physics\nautoconversion(acnv, d_lcl, d_rai, \u03c1)\n```\n\nThe rates of the ice will follow the same pattern, with one distribution and the choice between tables and quadrature. This replaces `P3State`, which holds the parameters, the size thresholds and the slope together. The second PR also adds the moments and the mean terminal velocities, and removes the separate types and functions of cloud, rain and P3 ice.\n\n## Details\n\n**Mean mass:** the distribution takes the mean mass `L / N` within the limits of the category. If the limits apply, it keeps the mass `L` and changes the number to `N\u0304`.\n\n**P3 ice:** the rime mass and rime volume give the rime mass fraction and the rime density of the particles. One case differs from `P3State`: ice mass without number has particles of the largest mean mass, as for cloud and rain, instead of no particles.\n\n**Extensions:** the moments have names, so a scheme with another prognostic variable adds a name and a particle or a law for `\u03bc`. Multi-category P3 has several populations of one category, each with its own `SizeDistribution`.\n\nThe tests compare the distributions with those of `Microphysics2M` and `P3State`, within and outside the limits of the mean mass.\n",
+    "changedFiles": 15,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-24T21:24:09Z",
+    "deletions": 3,
+    "labels": [
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T00:45:54Z",
+    "number": 898,
+    "title": "feat: add categories of particles with their size distributions"
+  },
+  {
+    "additions": 149,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "Evaluate the ice fall speed of Chen et al. (2022) at the volume-equivalent diameter of the particle. The diameter in their formula is that of the sphere with the volume of the spheroid (their Eqs. 11 to 13), but P3 passed the maximum dimension. Large unrimed ice therefore fell about twice as fast as it should.\n\nThe particle now falls as a spheroid of solid ice with the mass and the projected area of the P3 particle. For unrimed ice of 1 mm at an air density of 0.7 kg/m\u00b3, the fall speed decreases from 2.3 to 1.2 m/s.\n\nThis PR also corrects the sign of the last term of `H_l` in Table B5 of Chen et al. (2022). The term is negligible at the densities in use, so results do not change.\n\n**Breaking change:** `P3Scheme.\u03d5_material_density` is removed.\n\n**Change of results:** most nonspherical and rimed ice falls more slowly, which also changes the collisions, aggregation, melting and vapor exchange of P3 ice. Lookup tables must be built again.\n\n<details> <summary> Details </summary>\n\n**Density:** Chen et al. (2022) define the density as the mass of the particle divided by the volume of the spheroid that encloses it. P3 does not know the thickness of that spheroid. It uses the spheroid of solid ice that has the mass and the projected area of the particle, and the diameter, the density and the aspect ratio in the formula all describe this spheroid. Graupel has the aspect ratio \u03c1_g / \u03c1_i in place of 1. For a given mass and projected area, another density between 50 and 800 kg/m\u00b3 changes the fall speed by at most 20% for particles of 0.3 to 8 mm.\n\n**Alternative:** the enclosing spheroid, with the maximum dimension as its equatorial diameter. With an assumed aspect ratio of 0.2, unrimed ice of 1 mm falls at 0.73 m/s, about half the speed from the relation of Mitchell and Heymsfield (2005). The coefficients would also depend on the size of the particle.\n\n**Observations:** the new fall speed is 1.0 to 1.5 times the relations of Locatelli and Hobbs (1974) for unrimed aggregates. A test compares them.\n\n**1-moment snow:** it also passes the maximum dimension to this formula. This PR does not change it.\n\n</details>\n",
+    "changedFiles": 11,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-24T16:39:16Z",
+    "deletions": 92,
+    "labels": [
+      {
+        "color": "126EAB",
+        "description": "Predicted particle properties",
+        "id": "LA_kwDOFzm_uM8AAAABXOdxBw",
+        "name": "P3"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T00:45:55Z",
+    "number": 894,
+    "title": "fix(P3)!: evaluate the Chen et al. (2022) ice fall speed at the volume-equivalent diameter"
+  },
+  {
+    "additions": 31,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "Convert the area coefficient of unrimed ice to SI units. The coefficient of Mitchell (1996) is in cgs units, and the code read it as SI, so the projected area of unrimed ice was 1.74 times too large. The coefficient of the mass law already has this conversion.\n\n**Change of results:** unrimed ice larger than about 0.1 mm falls faster and collects less cloud water and rain. Lookup tables must be built again.\n\nThe aspect ratio in the fall speed now exceeds 1 between 0.1 and 0.3 mm, because the area law is not continuous at the size where ice becomes nonspherical. #894 corrects how the fall speed uses the size of the particle.\n",
+    "changedFiles": 5,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-24T16:39:10Z",
+    "deletions": 26,
+    "labels": [
+      {
+        "color": "126EAB",
+        "description": "Predicted particle properties",
+        "id": "LA_kwDOFzm_uM8AAAABXOdxBw",
+        "name": "P3"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T00:45:55Z",
+    "number": 893,
+    "title": "fix(P3): convert the area coefficient of unrimed ice to SI"
+  },
+  {
+    "additions": 224,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "Add the ice fall speed of Mitchell and Heymsfield (2005) as an option for P3. It follows from the mass and the projected area of each particle, as in the P3 scheme of Morrison and Milbrandt (2015):\n\n```julia\nvel = CMP.MitchellHeymsfield2005VelType(toml_dict)\nmp = CMP.Microphysics2MParams(toml_dict; with_ice = true, terminal_velocity = vel)\n```\n\nThe default remains the fall speed of Chen et al. (2022), and results do not change. Lookup tables follow the selected fall speed.\n\nThe figure compares the two fall speeds for single particles at an air density of 1.135 kg/m\u00b3, with the mass and area laws at the top of this stack (#902). For unrimed ice, the new fall speed is higher by 12 to 31 percent between 0.1 and 10 mm. The default is closer to the mean of the observed relations for unrimed aggregates.\n\n<img width=\"1680\" height=\"920\" alt=\"image\" src=\"https://github.com/user-attachments/assets/8c2a3e5c-6571-4ce0-8031-1e635fb2cb51\" />\n\n**Limitation:** the dynamic viscosity of air is constant, with its value at 253.15 K, so that the lookup tables need no temperature axis. It is a keyword of the constructor, because ClimaParams does not have this parameter.\n",
+    "changedFiles": 10,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-24T16:39:22Z",
+    "deletions": 16,
+    "labels": [
+      {
+        "color": "126EAB",
+        "description": "Predicted particle properties",
+        "id": "LA_kwDOFzm_uM8AAAABXOdxBw",
+        "name": "P3"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T00:45:56Z",
+    "number": 896,
+    "title": "feat(P3): add the ice fall speed of Mitchell and Heymsfield (2005)"
+  },
+  {
+    "additions": 36,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "Interpolate the projected area of partially rimed ice by the mass of the particle, between the areas of unrimed ice and graupel of the same size. The P3 Fortran code does the same. Previously, the weight was the rime fraction, as in Morrison and Milbrandt (2015), who chose it for simplicity.\n\nWith the previous weight, lightly rimed ice fell more slowly than unrimed ice of the same mean size. The mean fall speed now increases with the rime fraction, and the area is continuous at the size where graupel becomes partially rimed ice.\n\n**Change of results:** large partially rimed ice has a smaller area, so it falls faster and collects less. Lookup tables must be built again.\n",
+    "changedFiles": 7,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-24T17:15:25Z",
+    "deletions": 15,
+    "labels": [
+      {
+        "color": "126EAB",
+        "description": "Predicted particle properties",
+        "id": "LA_kwDOFzm_uM8AAAABXOdxBw",
+        "name": "P3"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T00:45:57Z",
+    "number": 897,
+    "title": "fix(P3): interpolate the area of partially rimed ice by the particle mass"
+  },
+  {
+    "additions": 58,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "Use the mass coefficient of unrimed ice that belongs to the maximum dimension, `0.0121` instead of `0.0185 kg m^(-1.9)`. P3 describes a particle by its maximum dimension, while the coefficient of Brown and Francis (1995) holds for the mean of two dimensions. Hogan et al. (2012) convert it, and the P3 Fortran code uses the converted value as well.\n\nThe value is a constant in CloudMicrophysics, the keyword `\u03b1_va` of `MassPowerLaw`. The ClimaParams parameter `BF1995_mass_coeff_alpha` is no longer read, so a parameter file that sets it has no effect. The key will get a new name with ClimaParams v2.0, when these defaults can be defined in this repository.\n\nThe comparisons with Morrison and Milbrandt (2015) in the tests use the coefficient of their paper. A later PR will update the tests.\n\n<details> <summary> details </summary>\n\n**Change of results:** unrimed ice larger than about 0.1 mm has two thirds of its previous mass at the same size, and falls more slowly. With the corrections of the PRs below, the fall speed of Chen et al. (2022) is now 0.89 to 1.08 times the relations of Locatelli and Hobbs (1974) for unrimed aggregates, against 1.13 to 1.47 with the old coefficient. Lookup tables must be built again; their accuracy is about the same.\n</details>\n",
+    "changedFiles": 9,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T00:25:34Z",
+    "deletions": 42,
+    "labels": [
+      {
+        "color": "126EAB",
+        "description": "Predicted particle properties",
+        "id": "LA_kwDOFzm_uM8AAAABXOdxBw",
+        "name": "P3"
+      },
+      {
+        "color": "9539db",
+        "description": "",
+        "id": "LA_kwDOFzm_uM8AAAACstuUlA",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T00:45:58Z",
+    "number": 902,
+    "title": "fix(P3)!: use the mass coefficient of unrimed ice for the maximum dimension"
+  }
+]

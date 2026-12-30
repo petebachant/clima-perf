@@ -1,0 +1,34 @@
+[
+  {
+    "additions": 197,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Stacked on #58 (\u03b8 for conservative temperature); the diff includes #58's commit until it is merged.\n\nCloses #18.\n\nAdds the TEOS-10 freezing point to the `TEOS10` module, as direct translations of GSW-C, in the same style as the temperature conversions of #51 (sea pressure `p` in dbar):\n\n- `\u03b8\u1da0\u02b3(S\u1d2c, p, saturation_fraction = 1)`: the conservative temperature at freezing, `gsw_ct_freezing_poly` (McDougall et al., 2014), accurate to -5e-4 to 6e-4 K.\n- `\u2202\u03b8\u1da0\u02b3\u2202S\u1d2c(S\u1d2c, p, saturation_fraction = 1)`: \u2202\u03b8\u1da0\u02b3/\u2202S\u1d2c, in K/(g/kg).\n- `\u2202\u03b8\u1da0\u02b3\u2202p(S\u1d2c, p)`: \u2202\u03b8\u1da0\u02b3/\u2202p, in K/dbar (GSW-C returns K/Pa).\n\nThis is needed for ice\u2013ocean interface thermodynamics (NumericalEarth/NumericalEarth.jl#729), where the three-equation melt solve uses the liquidus and its salinity slope.\n\n**Note on GSW-C:** the dissolved-air term of the salinity derivative in `gsw_ct_freezing_first_derivatives_poly` has the wrong sign (`d - sa*e` where the derivative of the fit gives `d + sa*e`). The error is about 3e-6 K kg/g for air-saturated water, and zero for air-free water. Here the derivative is the exact derivative of `\u03b8\u1da0\u02b3`. It is tested against GSW-C for air-free water and against central differences of `\u03b8\u1da0\u02b3` (rtol 1e-8) for any saturation fraction.\n\n### Tests\n\n- `\u03b8\u1da0\u02b3` vs `GibbsSeaWater.gsw_ct_freezing_poly`, rtol 1e-12: 5 pinned points \u00d7 saturation fraction 0, 0.5, 1, plus 200 random points (S\u1d2c \u2208 [1, 42] g/kg, p \u2208 [0, 3000] dbar, random saturation fraction).\n- Both derivatives vs `gsw_ct_freezing_first_derivatives_poly` (air-free, rtol 1e-12) and vs central differences (rtol 1e-8).\n- Float32 in \u2192 Float32 out; integer inputs promote to Float64.\n\nThe full suite passes locally (Julia 1.12.5, `--check-bounds=yes`), including 1025 new tests.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n\n\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOD0sqMM4-PqHj",
+        "number": 18,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkyNTY1ODQyNDA=",
+          "name": "SeawaterPolynomials.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/SeawaterPolynomials.jl/issues/18"
+      }
+    ],
+    "createdAt": "2026-09-29T18:28:53Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-29T12:09:24Z",
+    "number": 55,
+    "title": "Add TEOS-10 freezing conservative temperature `\u03b8\u1da0\u02b3`"
+  }
+]

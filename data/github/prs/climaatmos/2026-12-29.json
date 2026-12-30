@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 100,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "The model writes updraft area, velocity and fractional entrainment rates separately. Their time means cannot be multiplied to recover the mean mass flux or mass exchange, because the factors vary together within the averaging period.\n\nThis PR writes the products, formed at each output sample before averaging.\n\n- New diagnostics for the first updraft: `mc` (`\u03c1a w`, kg m^-2 s^-1), `mcentr` (`\u03c1a \u03b5`, kg m^-3 s^-1) and `mcdetr` (`\u03c1a \u03b4`, kg m^-3 s^-1).\n- `mc` has the CMIP short name and the CF standard name `atmosphere_net_upward_convective_mass_flux`. CMIP and CF define no names for the entrainment and detrainment mass rates, so `mcentr` and `mcdetr` combine `mc` with the existing `entr` and `detr`. `mcentr` excludes turbulent entrainment (`turbentr`).\n- They require prognostic EDMF and are computed only when requested. No prognostic equation changes.\n- The unit diagnostics test covers 0-moment and 1-moment microphysics, checks each diagnostic against the product of its factors, and checks that a dry model without EDMF raises an error.\n- `NEWS.md` entry and PROPHET diagnostics table updated.\n",
+    "changedFiles": 4,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-26T07:42:34Z",
+    "deletions": 2,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-29T06:43:55Z",
+    "number": 5083,
+    "title": "Add updraft mass-flux, entrainment and detrainment diagnostics"
+  }
+]
