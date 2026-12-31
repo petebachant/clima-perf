@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 338,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "Two simulations that differ only in a closure also differ through chaotic error growth. Separating the two needs control runs that start from slightly different states, and today that requires editing initial-condition files.\n\nThis PR adds `\u00b1A` to the initial temperature at every grid point (a scaled Rademacher variable), with the sign set by an integer hash of latitude, longitude, level and seed. The hash depends only on position, so the pattern does not depend on the MPI layout. On planar grids, positions are rounded to 1 m. Direct stiffness summation (DSS) makes the perturbation continuous before it is added. The perturbation is applied before the pressure, density, energy and EDMF fields are built, so the initial state stays thermodynamically consistent.\n\n- New options: `initial_temperature_perturbation` (`A` in K, default `0.0`) and `initial_perturbation_seed` (default `0`), for `WeatherModel`, `AMIPFromERA5` and `MoistFromFile`.\n- Default `0.0` leaves the initial temperature unchanged bit for bit (unit test).\n- The DSS acts on the perturbation alone, so the temperature changes by at most `A`. Temperature regridded from a file can be discontinuous across elements: for the DYAMOND summer file, a DSS of the full temperature changes it by up to 0.7 K. Columns skip the DSS.\n- The amplitude is exactly `A` before the DSS. Copies of a shared node can carry different signs where their stored coordinates differ (at the poles, at the date line, and at some nodes through rounding); the DSS averages them.\n- Tests cover, on sphere, box and column grids: the zero case, `|\u03b4T| = A` at every node before the DSS, `|\u03b4T| \u2264 A` and continuity after it for a discontinuous base temperature, repeatability for one seed, and different patterns for different seeds. They also check that the config options reach all three setups.\n- The Setups docs page describes the options, with references for the Rademacher distribution and the SplitMix64 hash.\n- Not yet run on a GPU or with MPI.\n- `NEWS.md` entry added.\n",
+    "changedFiles": 12,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-26T07:42:33Z",
+    "deletions": 9,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-30T01:59:40Z",
+    "number": 5082,
+    "title": "Add a reproducible initial temperature perturbation for file-based initial conditions"
+  }
+]

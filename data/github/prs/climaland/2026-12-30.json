@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 1144,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "### Why\n\nSnow collects in drifts and gullies while ridges can remain bare. At a given mean snow depth, the original Wu & Wu relation therefore overestimates snow cover in rugged terrain.\n\n### What changes\n\n`WuWuSnowCoverFractionModel` increases its depth scale with the standard deviation of land elevation within each grid footprint: `z_eff = z0 \u00d7 [1 + (\u03c3_topo / 300 m)\u00b2]`. Flat terrain retains the original relation. Pass `\u03c3_topo = 0` to disable the correction or supply a surface field of precomputed relief in meters.\n\n**Companion:** [ClimaArtifacts #211](https://github.com/CliMA/ClimaArtifacts/pull/211) precomputes land fraction, mean elevation and elevation variance on a 5\u2032 grid. ClimaLand reads `land_topography_statistics` and combines the within-tile and between-tile variance over each model grid footprint.\n\n### Effects\n\n- In held-out 2014\u20132015 ERA5-forced runs, the winter snow-cover bias contrast between rugged and flat terrain outside High Mountain Asia fell **52%** (0.151 \u2192 0.073) against ESA Snow_cci. The bias over steep terrain in Tibet/Tarim fell **76%** (0.478 \u2192 0.115). Boreal snow cover changed by at most 0.003 in winter and spring.\n- In a separate, non-blind 2010 CERES check, the albedo contribution to global land reflected shortwave MSE fell **13.8%** on the 1\u00b0 grid and **16.2%** on the cubed sphere (`h_elem = 24`). The evaluation used ERA5 rather than IMERG to screen low-lying water pixels and predates the separate Lake Baikal mask in the published artifact.\n\n**Compatibility:** Scalar instances now have type `WuWuSnowCoverFractionModel{FT, FT}`. Minimal parameter dictionaries need `snow_cover_fraction_topo_scale` or an explicit `\u03c30`.\n",
+    "changedFiles": 12,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-27T22:43:12Z",
+    "deletions": 54,
+    "labels": [
+      {
+        "color": "32bd5d",
+        "description": "",
+        "id": "LA_kwDOGiZe4s8AAAACrCdPpQ",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-30T16:46:37Z",
+    "number": 2036,
+    "title": "Add subgrid topographic relief scaling to WuWuSnowCoverFractionModel"
+  }
+]

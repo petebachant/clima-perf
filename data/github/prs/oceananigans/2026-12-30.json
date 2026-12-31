@@ -1,0 +1,156 @@
+[
+  {
+    "additions": 1,
+    "author": {
+      "id": "MDQ6VXNlcjcxMTI3Njg=",
+      "is_bot": false,
+      "login": "navidcy",
+      "name": "Navid C. Constantinou"
+    },
+    "body": "Bump the version to 0.121.0, to release the recent bug fixes.\n\nThis is a minor release rather than a patch because #6475, already on `main`, removes a keyword from `WENO`, and #5283 changes the default time stepper of `HydrostaticFreeSurfaceModel`.\n\n## Merge first\n\n- [x] #6829\n- [x] #6830\n- [x] #6831\n- [x] #6843\n- [x] #6844\n- [x] #6845\n- [x] #6846\n- [x] #6847\n- [x] #6848\n- [x] #6850 (after #6844)\n- [x] #6853\n- [x] #5283\n\n## Release notes\n\n**Breaking**\n\n- `WENO` no longer takes `maximum_courant_number` (#6475). Pass it to `BoundsPreservation` as `maximum_cfl` instead:\n\n  ```julia\n  WENO(order=5, bounds=(0, 1), maximum_courant_number=0.2)                # before\n  WENO(order=5, bounds=BoundsPreservation(0, 1; maximum_cfl=0.2))         # now\n  ```\n\n  `bounds=(0, 1)` on its own still works.\n\n- `HydrostaticFreeSurfaceModel` now uses `:SplitRungeKutta3` by default instead of `:QuasiAdamsBashforth2` (#5283). Results change for models that do not set `timestepper`, and each time step costs more, but larger time steps are usually stable. To keep the previous behavior:\n\n  ```julia\n  HydrostaticFreeSurfaceModel(grid; timestepper=:QuasiAdamsBashforth2)\n  ```\n\n  Two uses now need this keyword: models with `TKEDissipationVerticalDiffusivity`, and calls to `time_step!(model, \u0394t; euler=true)`.\n\n**Changed behavior**\n\n- `TriadScheme` gives different results where \u0394z varies horizontally, for example with partial cells or z-star, because it is now energy-neutral there (#6614).\n- In `ZarrWriter`, a tuple of `chunks` with one entry more than the rank of the outputs now sets the time chunk. The extra entry used to be ignored (#6717).\n- A distributed `NetCDFWriter` adds the rank to its filename. Scripts that already put the rank in `filename` will get it twice (#6829).\n- `SplitExplicitFreeSurface` with both `cfl` and a non-default `gravitational_acceleration` takes a different number of substeps, because `cfl` now uses the given gravity (#6853).\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-26T05:21:08Z",
+    "deletions": 1,
+    "labels": [
+      {
+        "color": "14b76e",
+        "description": "Quite meta",
+        "id": "MDU6TGFiZWwxNTY0NTExMDg0",
+        "name": "package \ud83d\udce6"
+      }
+    ],
+    "mergedAt": "2026-12-30T03:29:14Z",
+    "number": 6851,
+    "title": "Bump version to 0.121.0"
+  },
+  {
+    "additions": 260,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "### Summary\n\nEnables coupled hydrostatic ocean and EVP sea-ice simulations on a six-panel `ConformalCubedSphereGrid` (including under `ReactantState()`):\n\n1. **Signed `(Face, Face)` cubed-sphere halo fill & vertical halo argument forwarding (`src/MultiRegion/cubed_sphere_boundary_conditions.jl`)**:\n   - Adds `signed::Bool = false` to `fill_halo_regions!(field::CubedSphereField{<:Face, <:Face}, args...; signed=false, kwargs...)` so off-diagonal symmetric tensor components such as EVP shear stress $\\sigma_{12}$ transform properly across $\\pm 90^\\circ$-rotated panel seams ($R \\sigma R^T$ flips $\\sigma_{12} \\mapsto -\\sigma_{12}$ on the 8 $\\pm 90^\\circ$ rotated edge lines while preserving $+1$ on the 8 unrotated $0^\\circ / 180^\\circ$ extension lines).\n   - Forwards trailing `args...; kwargs...` (`clock`, `fields`) into `fill_cubed_sphere_field_vertical_halo_event!` / `fill_cubed_sphere_field_pair_vertical_halo_event!` across all cubed-sphere field and pair `fill_halo_regions!` overloads so discrete boundary functions on top/bottom boundaries evaluate properly.\n\n2. **Multi-region field, boundary-condition, forcing, and closure support (`src/Fields/field.jl`, `src/MultiRegion/multi_region_{field,boundary_conditions,models}.jl`)**:\n   - Uses `axes_indices(condition)` instead of `condition.indices` in `regularize_boundary_condition` and `window_to_boundary` so `MultiRegionField` boundary conditions validate cleanly.\n   - Adds `Fields.field(loc, data::MultiRegionObject, grid::MultiRegionGrids)` and `Fields.communication_buffers(grid::ConformalCubedSphereGrid, data, ::MultiRegionObject) = nothing` (matching `YinYangGrid`, since cubed-sphere halos read directly from neighbor panel arrays).\n   - Marks `IMEXFlux`, `MultipleForcings`, `DiscreteForcing`, `TKEDissipationVerticalDiffusivity{TD}`, and `DiscreteDiffusionFunction{LX, LY, LZ}` as `@regional`, and adds `getregion`/`_getregion` for `CATKEVerticalDiffusivity` (via `with_penetrative_radiation`, matching `Adapt.adapt_structure`) and `ScalarDiffusivity{TD, F, N, V, K, O}` (preserving stencil order `Val(O)`).\n\n3. **Preserve grid float type `FT` in cubed-sphere `\u2111x\u1da0\u1d43\u1d43` / `\u2111y\u1d43\u1da0\u1d43` (`src/OrthogonalSphericalShellGrids/conformal_cubed_sphere_panel.jl`)**:\n   - Replaces `(a + b) / 2` with `FT(0.5) * (a + b)` (matching `src/Operators/interpolation_operators.jl`) in all four `ConformalCubedSpherePanelGridOfSomeKind{FT}` `\u2111x\u1da0\u1d43\u1d43` and `\u2111y\u1d43\u1da0\u1d43` methods.\n   - Fixes `Float32 -> Float64` promotion when `active_weighted_\u2111xy*` averages `Bool`-valued `not_peripheral_node` / `peripheral_node` masks on `Float32` cubed-sphere grids.\n\n### Verification\n\n- `test/multi_region/cubed_sphere.jl` (including new unit testset covering signed `(Face, Face)` outer-product halo parity, vertical `DiscreteBoundaryFunction` arg forwarding, `MultiRegionField` BC regularization, `communication_buffers === nothing`, `Fields.field`, regional `IMEXFlux`/`MultipleForcings`/`DiscreteForcing`/`CATKEVerticalDiffusivity`/`TKEDissipationVerticalDiffusivity`/`ScalarDiffusivity`/`DiscreteDiffusionFunction`, and `Float32` `\u2111x\u1da0\u1d43\u1d43`/`\u2111y\u1d43\u1da0\u1d43`/`active_weighted_\u2111xy*`): all existing tests + `522 / 522` new assertions passed on Julia 1.12.\n- Quality assurance on Julia 1.12: `Test.detect_ambiguities(Oceananigans; recursive=true)` = 0, all 5 `ExplicitImports` checks passed, recursive `Aqua.test_piracies` passed, `check_no_boxes()` = 0 `Core.Box`es.\n- Verified end-to-end with companion `ClimaSeaIce.jl`, `NumericalEarth.jl`, and `DifferentiableEarthSystemModel` unified cubed-sphere coupled tests.",
+    "changedFiles": 7,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-30T07:09:25Z",
+    "deletions": 399,
+    "labels": [],
+    "mergedAt": "2026-12-30T11:02:27Z",
+    "number": 6900,
+    "title": "MultiRegion: cubed-sphere signed (Face, Face) halos, vertical args, Float32 panel interpolation, and regional types"
+  },
+  {
+    "additions": 4,
+    "author": {
+      "id": "MDQ6VXNlcjMzNTQ3Njk3",
+      "is_bot": false,
+      "login": "simone-silvestri",
+      "name": "Simone Silvestri"
+    },
+    "body": "the distributed zstar coordinates on a tripolar grid were sized with the global grid. This PR constructs them on the local grid saving memory.",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-30T10:00:29Z",
+    "deletions": 2,
+    "labels": [],
+    "mergedAt": "2026-12-30T14:46:40Z",
+    "number": 6901,
+    "title": "Use correct size for distributed tripolar zstar coordinates"
+  },
+  {
+    "additions": 35,
+    "author": {
+      "id": "U_kgDOCivkLA",
+      "is_bot": false,
+      "login": "saman-amd",
+      "name": ""
+    },
+    "body": "The value at a pole is the zonal mean of the row next to it. Two cases silently use the wrong row:\n\n- **North pole**, on the CPU and, from the code, on CUDA and Metal: the row next to the south pole. `Adapt` drops the side of a `PolarValue`, and halo fills convert their arguments before reading it (CPU since #6068, CUDA since #4706, Metal since #6020).\n- **South pole, fields at `Face` in y** such as `v`, on all architectures: row 1, the pole itself, so `v` keeps its initial zonal mean there. Row 1 is from #3965, which only covered centered fields; #4463 added `Face` fields and kept it.\n\n```julia\nusing Oceananigans\nusing Oceananigans.BoundaryConditions: fill_halo_regions!\n\ngrid = LatitudeLongitudeGrid(size=(10, 10, 2), latitude=(-90, 90), longitude=(0, 360), z=(0, 1))\nc = CenterField(grid); set!(c, (\u03bb, \u03c6, z) -> \u03c6); fill_halo_regions!(c)\nv = YFaceField(grid);  set!(v, (\u03bb, \u03c6, z) -> \u03c6); fill_halo_regions!(v)\n\nc.data[1, 11, 1]  # north halo of c: -243 on main, 81 with this PR\nv.data[1, 11, 1]  # v at the north pole: -90 on main, 72 with this PR\nv.data[1, 1, 1]   # v at the south pole: -90 on main, -72 with this PR\n```\n\nThe side is now a `Val`, which `Adapt` can keep. The `Symbol` in older JLD2 output still works.\n\nRow 2 for `v` at the south mirrors the rule at the north. For a smooth flow the zonal mean of `v` at a pole is 0, so setting `v` to 0 at both poles would also make sense. Please tell me if you prefer that.\n\n**Changed behaviour:** results next to the poles of a `LatitudeLongitudeGrid`, as listed above. Models on an `ImmersedBoundaryGrid` don't change, as their fields have no polar boundary condition; only the north halo of the bottom height does.\n\n**Tests.** The pole checks only ran on the CPU, with a field that doesn't depend on latitude, so any row passed. Both are fixed, and `v` is checked too. Four checks fail on `main`; the file passes here on the CPU. I could not run CUDA or Metal. An AMD GPU (R9700) that converts its arguments (with #6775 fixed) also gives -243 without this PR, and passes with it.\n\nAI assistance was used to find the bug and to draft the fix, the tests and this text.\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-29T17:14:53Z",
+    "deletions": 8,
+    "labels": [
+      {
+        "color": "c3d657",
+        "description": "",
+        "id": "MDU6TGFiZWwxODkwNDMyNDEw",
+        "name": "boundary conditions \ud83c\udfd3"
+      }
+    ],
+    "mergedAt": "2026-12-30T17:25:17Z",
+    "number": 6894,
+    "title": "Fix the halos and `v` at the poles of latitude-longitude grids"
+  },
+  {
+    "additions": 20,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "Replaces #6710, which closed automatically when its base branch was merged with #5573.\n\nJulia 1.12 starts with one interactive thread by default, and the main task runs on it. `spawn_write` uses the interactive threadpool whenever it has a thread, so with `-t N` or `-t N,1` the write competes with the simulation for the main thread.\n\nThis PR uses the interactive threadpool only when it has more than one thread, and the default threadpool otherwise. This is the same rule as the MPI progress worker in `progress_worker.jl`. A new test checks that a write finishes while the main thread is busy.\n\nTime of a step with output on a GH200 (250\u00d7140\u00d7150, five 3-D fields, JLD2 with default compression, every 10 steps, `-t 8,1`):\n\n| | time |\n|---|---|\n| synchronous | 252 ms |\n| asynchronous, before | 273 ms |\n| asynchronous, this PR | 206 ms |\n\nAt this output interval, the remaining time can include waiting for the previous write.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T11:51:12Z",
+    "deletions": 8,
+    "labels": [],
+    "mergedAt": "2026-12-30T17:44:58Z",
+    "number": 6743,
+    "title": "Run asynchronous writes off the main thread when there is one interactive thread"
+  },
+  {
+    "additions": 38,
+    "author": {
+      "id": "MDQ6VXNlcjE1MjcxOTQy",
+      "is_bot": false,
+      "login": "glwagner",
+      "name": "Gregory L. Wagner"
+    },
+    "body": "Most \"main fails on Buildkite\" issues (e.g. #6778) come from builds canceled by a newer push: Buildkite reports canceled steps as `failure` commit statuses, with description `Canceled by \u2026`. Comparing against the parent's failures also flagged steps whose parent was canceled or still running.\n\nThis PR changes `report-main-failures.yml` to:\n- count a step as failed only if its description does not start with `Canceled`;\n- report a failed step only if it **passed** on the parent commit (rather than \"did not fail\");\n- skip opening an issue whose title already exists (Buildkite can send the failure status twice, e.g. #6776/#6778).\n\nDry run of the new logic on the flagged commits: a4c2fd0d5, 800334351, 725881638, 6049d3c53, 85313eaac now report nothing except `cpu-distributed-tests` (exit status -1, a lost agent) at a4c2fd0d5 and 725881638, which is a real recurring failure.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-23T22:06:01Z",
+    "deletions": 8,
+    "labels": [
+      {
+        "color": "708090",
+        "description": "Tests get priority in case of emergency evacuation",
+        "id": "MDU6TGFiZWwxMjQ3MDY0MTMx",
+        "name": "testing \ud83e\uddea"
+      }
+    ],
+    "mergedAt": "2026-12-30T18:09:53Z",
+    "number": 6779,
+    "title": "Don't report canceled Buildkite steps as failures on main"
+  },
+  {
+    "additions": 103,
+    "author": {
+      "id": "MDQ6VXNlcjI4Njk0OTgw",
+      "is_bot": false,
+      "login": "gbaraldi",
+      "name": "Gabriel Baraldi"
+    },
+    "body": "`Field` is an immutable struct that holds its grid inline. For a field on one panel of a Yin-Yang grid that is about 400 bytes, 384 of them the grid. Extracting a region from a multi-region model builds such fields, and the tuples and models that hold them hold copies. Julia compiles these copies reference by reference. When I profiled the time to first step of a multi-region model, most of it was in compiling such copies.\n\nThis makes `Field` a `mutable struct` in which every property is `const`. A field is then held and passed as one pointer. None of its properties can be reassigned.\n\nTime for setup plus the first time step of the Held-Suarez Yin-Yang example in Breeze (which uses this package), on CPU:\n\n| | `main` | this PR |\n|---|---|---|\n| Julia 1.13.5 | 218 s | 66 s |\n| Julia master | 72 s | 43 s |\n\nLater steps take the same time (1.6 s) and allocate less (6.6 MB to 4.4 MB per step on 1.13.5). Single-grid models gain little: building and stepping one hydrostatic and one Breeze model takes 28.9 s instead of 32.0 s on 1.13.5, and 23.3 s instead of 23.9 s on master.\n\n**Kernels.** GPU kernel arguments have to be immutable. Most fields already adapt to their data, but reduced fields and plane boundary conditions stayed `Field`s, to keep their location. These now adapt to a new immutable `Oceananigans.Fields.KernelField`, which holds the data, the location, and for plane boundary conditions the indices. Kernels on the CPU get the same type.\n\n**What changes for users**\n\n- `===` on fields now compares identity. Two fields built separately from identical parts are no longer `===`.\n- Creating a field allocates one small object.\n- Reduced fields and plane boundary conditions inside a kernel are `KernelField`s, so user methods that dispatch on `Field` there need to include it.\n- Enzyme gradients through z-star grid metrics take about twice as long to compile (251 s to 493 s for the one in the tests). The other gradients in the tests barely change, and compiled gradients run as fast as before.\n- Fields saved with JLD2 before this change still load. This was checked for latitude-longitude, immersed and Yin-Yang grids and for `FieldTimeSeries`.\n\n**Comparing fields.** `update_transport_velocities!` avoided `===` because it is miscompiled for immutable structs larger than 512 bytes on aarch64 with Julia 1.12.0 to 1.13.3 (JuliaLang/julia#64601). Fields are now mutable, so it uses `===` again. `is_contained` keeps its workaround, because it can also be called with grids and operations, which are still immutable.\n\n**Testing.** 69 test files pass on CPU with a recent Julia master, among them the multi-region, boundary condition, field, checkpointing and memory allocation tests, and Breeze's Yin-Yang tests. Five more, three of them for output writers, could not run because their packages were not installed here. The GPU and Reactant tests pass in CI. On CPU, adapted reduced fields and plane boundary conditions are checked to be `isbits`.\n\n#6748 is an alternative that keeps `Field` immutable and shares a reference to the grid. It takes longer in the same benchmark: 91 s on 1.13.5 and 48 s on master. Only one of the two is needed, and I prefer this one, as it is simpler and faster.\n",
+    "changedFiles": 7,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-22T14:23:37Z",
+    "deletions": 47,
+    "labels": [
+      {
+        "color": "0E8A16",
+        "description": "Build expensive docs examples on this PR",
+        "id": "LA_kwDOCRy_aM8AAAADBc6Jbg",
+        "name": "build all examples"
+      }
+    ],
+    "mergedAt": "2026-12-30T23:52:49Z",
+    "number": 6747,
+    "title": "Make Field mutable with const properties"
+  }
+]

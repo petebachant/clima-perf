@@ -1,0 +1,38 @@
+[
+  {
+    "additions": 101,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "On a distributed grid, `SplitExplicitSolver` widens the halo to `2 \u00d7 substeps + 3` and doesn't communicate during the substeps. With the default 120 substeps the halo has 243 cells, which is wider than most ranks, so a distributed sea ice model needs few substeps or large ranks.\n\nThis PR adds a `halo_exchange_interval` keyword:\n\n```julia\nSplitExplicitSolver(grid; substeps = 120, halo_exchange_interval = 10)\n```\n\nThe halo becomes `2 \u00d7 halo_exchange_interval + 3`. Every `halo_exchange_interval` substeps, the ice velocities and the rheology's prognostic stresses get a full halo fill with communication. The EVP rheology fills `\u03c3\u2081\u2081`, `\u03c3\u2081\u2082` and `\u03c3\u2082\u2082` through a new `fill_stress_halos!`, which does nothing for other rheologies. The default `halo_exchange_interval = substeps` keeps the current behaviour, and serial grids never communicate.\n\n### Tests\n\n`test/test_distributed_sea_ice.jl` runs a new check on 4 ranks: with 30 substeps, partitions (1, 4) and (2, 2), and `halo_exchange_interval` of 1, 4 and 7, the halo has the expected size and `u`, `v`, `h` and `\u2135` match the serial run. The `distributed`, `timestepping`, `checkpointing`, `lateral_boundary_conditions` and `basal_stress` test groups pass on CPU.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 6,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-10-29T04:05:51Z",
+    "deletions": 13,
+    "labels": [],
+    "mergedAt": "2026-12-30T09:48:13Z",
+    "number": 198,
+    "title": "Exchange halos every `halo_exchange_interval` EVP substeps on distributed grids"
+  },
+  {
+    "additions": 511,
+    "author": {
+      "id": "MDQ6VXNlcjEyNjAxMjQ=",
+      "is_bot": false,
+      "login": "wsmoses",
+      "name": "William Moses"
+    },
+    "body": "> **Depends on:** https://github.com/CliMA/Oceananigans.jl/pull/6900 (for `signed = true` on `CubedSphereField{Face, Face}` shear-stress halo fills and `communication_buffers` on `ConformalCubedSphereGrid`).\n> **Related:** Builds on / complements #244 (which supports slab thermodynamics on cubed-sphere grids) by adding full EVP momentum dynamics, paired horizontal vector/tensor halo exchange, and corner-halo-safe EVP kernel bounds.\n> cc @Pangoraw\n\n### Summary\n\nAdds multi-region and six-panel `ConformalCubedSphereGrid` support to `ClimaSeaIce.jl` across both thermodynamics and `SplitExplicitSolver` EVP dynamics:\n\n1. **Multi-region `SeaIceModel`, thermodynamics, and dynamics (`src/multi_region_sea_ice.jl`, `src/ClimaSeaIce.jl`, `src/sea_ice_model.jl`, `src/sea_ice_fe_step.jl`, `src/sea_ice_rk_substep.jl`, `src/tracer_tendency_kernel_functions.jl`, `src/SeaIceThermodynamics/{SeaIceThermodynamics,slab_sea_ice_thermodynamics,thermodynamic_time_step}.jl`, `src/SeaIceDynamics/sea_ice_external_stress.jl`)**:\n   - Registers `@regional` slicing for `SeaIceModel`, `SeaIceMomentumEquation`, `Auxiliaries`, `SemiImplicitStress`, `StressBalanceFreeDrift`, `SlabThermodynamics`, `ConductiveFlux`, `IceSnowConductiveFlux`, `PrescribedTemperature`, `IceWaterThermalEquilibrium`, plus `getregion`/`_getregion` for `ForwardEulerTimeStepper{FT}` and `FluxFunction{P, T}`.\n   - Adds `surface_temperature_field(T::MultiRegionObject, grid)` (matching #244, zero type piracy) and multi-region `reverse_zipper_velocity` dispatch.\n   - Routes regional launches and masking through `@apply_regionally` / `apply_regionally!`, and pairs velocity/stress halo fills via `fill_horizontal_vector_halo_regions!` and `fill_symmetric_tensor_halo_regions!`.\n   - Implements multi-region `SplitExplicitMomentumEquation` substepping in `src/multi_region_sea_ice.jl`, filling paired velocity and stress halos across panel seams on every substep.\n\n2. **Conformal cubed-sphere vector & symmetric stress tensor halo exchange (`src/multi_region_sea_ice.jl`)**:\n   - Dispatches `fill_horizontal_vector_halo_regions!` on `CubedSphereXComponent` / `CubedSphereYComponent` to `fill_halo_regions!(u, v, args...; signed = true, kwargs...)`.\n   - Dispatches `fill_symmetric_tensor_halo_regions!` on `CubedSphereNormalStress` / `CubedSphereShearStress` to `fill_halo_regions!(\u03c3\u2081\u2081, \u03c3\u2082\u2082, args...; signed = false, kwargs...)` and `fill_halo_regions!(\u03c3\u2081\u2082, args...; signed = true, kwargs...)` (matching $R \\sigma R^T$ across $\\pm 90^\\circ$ panel seams; uses the 2-argument pair signature for compatibility with both `Oceananigans main` and CliMA/Oceananigans.jl#6879).\n   - Implements `fill_substep_stress_halo_regions!` on `ConformalCubedSphereGridOfSomeKind` so `(\u03c3\u2081\u2081, \u03c3\u2082\u2082, \u03c3\u2081\u2082)` and `\u03b1` halos are updated on each EVP substep.\n\n3. **Corner-halo-safe cubed-sphere EVP kernel bounds (`src/Rheologies/elasto_visco_plastic_rheology.jl`)**:\n   - Uses `KernelParameters(1:Sx+1, 1:Sy+1)` on `ConformalCubedSphereGridOfSomeKind` so EVP kernels avoid unfilled cubed-sphere corner halo blocks (e.g. `(-Hx+2:0, -Hy+2:0)`) while updating every interior cell and all panel faces before exchanging edge stress halos.\n\n4. **Compat (`Project.toml`)**:\n   - Allows `Oceananigans = \"0.120, 0.121\"` so `ClimaSeaIce` resolves against `Oceananigans v0.121+` (including CliMA/Oceananigans.jl#6900).\n\n### Verification\n\nTested on Julia 1.12 against `CliMA/Oceananigans.jl#6900` (`v0.121.0`):\n- `test/test_quality_assurance.jl`: `Aqua` `16 / 16` (including recursive `Aqua.test_piracies`) + all 5 `ExplicitImports` checks passed.\n- `test/test_cubed_sphere.jl`: `1400 / 1400` assertions passed (machine-precision symmetric stress tensor halo outer-product test across all 6 panels and all 4 edges + immersed cubed-sphere EVP dynamics + WENO5 + slab ice/snow thermodynamics for both `:ForwardEuler` and `:SplitRungeKutta3`).\n- `test/test_time_stepping.jl`: `212 / 212` regression assertions passed.\n- End-to-end coupled cubed-sphere and tripolar DESM CPU tests passed (`120 / 120` and `103 / 103`).",
+    "changedFiles": 15,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-30T07:09:41Z",
+    "deletions": 159,
+    "labels": [],
+    "mergedAt": "2026-12-30T16:42:50Z",
+    "number": 245,
+    "title": "Support ConformalCubedSphereGrid in SeaIceModel, thermodynamics, and EVP dynamics"
+  }
+]
