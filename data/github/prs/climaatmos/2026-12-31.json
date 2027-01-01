@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 231,
+    "author": {
+      "id": "MDQ6VXNlcjE1MTg1MzE2",
+      "is_bot": false,
+      "login": "tapios",
+      "name": "Tapio Schneider"
+    },
+    "body": "A bias in reflected shortwave can come from cloud cover, water path, droplet number or the subgrid inhomogeneity factor. Only the first two are written, so compensating errors among the others stay hidden.\n\nThis PR writes the values radiation actually uses: `cdncrad`, the in-cloud droplet number passed to the liquid effective radius, and `swcldchi`, the factor applied to in-cloud water paths in the shortwave.\n\n- `cdncrad` is the prescribed constant, or the aerosol-derived number when `aerosol_radiation_nd` is on. It raises an error with `idealized_clouds`, which prescribe the effective radii. `swcldchi` is 1 when inhomogeneity scaling is off.\n- `cdncrad` extends the CMIP name `cdnc`, which ClimaAtmos uses for the prognostic 2M droplet number. CMIP has no counterpart to `swcldchi`.\n- Droplet number moves from a temporary expression to a cached field in the radiation cache. This adds one 3D field to simulations with all-sky radiation and none to others.\n- The effective radii and cloud water paths passed to radiation are bitwise identical to before, with and without aerosol-derived droplet number (CPU check).\n- Tests cover both diagnostics and check that the liquid effective radius follows from the diagnosed droplet number.\n- `NEWS.md` entry added.\n\n",
+    "changedFiles": 10,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-26T07:42:36Z",
+    "deletions": 136,
+    "labels": [
+      {
+        "color": "006b75",
+        "description": "Add to launch buildkite run",
+        "id": "LA_kwDOFoZ0Vs8AAAABSC3w4Q",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-31T01:35:45Z",
+    "number": 5084,
+    "title": "Add diagnostics of the cloud optics used by radiation"
+  }
+]

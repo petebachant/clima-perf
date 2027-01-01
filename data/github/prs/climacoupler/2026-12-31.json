@@ -1,0 +1,77 @@
+[
+  {
+    "additions": 122,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "`amip_progedmf_1m_zcoarse.yml` is the flagship 2-degree prognostic EDMF + 1M AMIP configuration with 20 vertical levels instead of 79, a 45 km model top, and a 450 s time step. It runs about 5 times faster than the flagship with the same net TOA bias, but loses much of its cloud cover. `cmip_progedmf_1m_zcoarse.yml` is the CMIP version.\n\nSome notes:\n\n- The grid is 20 levels from 50 m at the surface to 8 km at the 45 km top.\n- For the 45 km top, I had to set the Rayleigh sponge at 20 km and the viscous sponge at 30 km (`toml/atmos_zcoarse.toml`) for stability.\n- I turned off RRTMGP's isothermal boundary layer (`add_isothermal_boundary_layer: false`). With a 45 km top, it copied the top-layer ozone and absorbed about 2 W/m\u00b2 of incoming sunlight outside the model.\n- With the 45 km top, no level is above `nogw_damp_pressure`, so the non-orographic gravity-wave momentum that would escape the model top is spread over the top 3 cells.\n- Substeps are also longer: `dt_physics_substep: 150secs` and `dt_microphysics_substep: 450secs` (defaults: 90 s and 180 s).\n- I had to use `vertical_water_borrowing`. `apply_sem_quasimonotone_limiter` had a lot of imprinting.\n- Without output, it runs at 26 SYPD on an H100 (5.6 SYPD for flagship).\n\nI tried calibrating the coarse z config with four iterations of unscented EKI (15 members) using `year2010_zcoarse.jl` from #2300, but it can't really overcome the biases that are already there in the current flagship setup.\n\n| Parameter | Before | After |\n|---|---|---|\n| `cloud_liquid_water_specific_humidity_autoconversion_threshold_stratiform_scale` | 3.0 | 4.69 |\n| `cloud_ice_specific_humidity_autoconversion_threshold` | 1e-5 | 8.74e-6 |\n| `ice_cloud_effective_radius` (m) | 2.5e-5 | 1.47e-5 |\n| `entr_coeff` | 0.2 | 0.338 |\n| `rain_autoconversion_timescale` (s) | 1200 | 1680 |\n| `sgs_variance_horizontal_scale_factor` | 1.24 | 1.21 |\n| `sgs_variance_vertical_velocity_floor` (m/s) | 1.08 | 1.08 |\n\nMarch 2010 to February 2011 biases against observations:\n\n| | Flagship | Coarse z | `simple_atmos` |\n|---|---|---|---|\n| Net TOA radiation (W/m\u00b2) | 8.4 | 8.2 | \u22122.7 |\n| SW cloud radiative effect (W/m\u00b2) | 3.8 | 6.7 | 0.5 |\n| LW cloud radiative effect (W/m\u00b2) | \u22124.5 | \u22129.1 | \u22124.9 |\n| Cloud cover (%) | \u22125 | \u221221 | \u221220 |\n| Precipitation (mm/day) | \u22120.12 | \u22120.15 | 0.43 |\n| Water vapor path (kg/m\u00b2) | 2.9 | 2.4 | \u22127.0 |\n\nLink to artifacts generated from an AMIP run with this config: https://caltech.box.com/s/nmlbc9p85lp7trcmkgaaru5g4z2518ux",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-29T00:26:56Z",
+    "deletions": 0,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-31T03:41:17Z",
+    "number": 2299,
+    "title": "Add coarse z atmos config"
+  },
+  {
+    "additions": 31,
+    "author": {
+      "id": "U_kgDOBdh4bA",
+      "is_bot": false,
+      "login": "ph-kev",
+      "name": "Kevin Phan "
+    },
+    "body": "This PR adds a function barrier for `control_volume_weights` so it is faster.\n\n<details>\n<summary>Details and timings from Claude</summary>\n\n**Function barrier for `control_volume_weights`.** `inverse_element_map` and `element_jacobian_at` come from ConservativeRegridding's ClimaCore extension, which is looked up at run time, so every quadrature point made a dynamic call. The caller now passes both functions as arguments, and `control_volume_weights` is compiled for them. This makes the setup of every CMIP simulation faster, not only the first launch.\n\n| | Before | After |\n|---|---:|---:|\n| Building the exchange grid on a CPU at `h_elem = 16` | 41 s | 5 s |\n\nThe exchange grid is bitwise identical to the one on `main`.\n\n</details>\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-24T19:44:18Z",
+    "deletions": 8,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-31T04:47:56Z",
+    "number": 2296,
+    "title": "Speed up control-volume weights"
+  },
+  {
+    "additions": 30,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "Updates the CMIP and warmup manifests to Oceananigans 0.121.1, ClimaSeaIce 0.7.10, and ConservativeRegridding 0.2.25, and allows Oceananigans 0.121 in compat. Supersedes #2301.\n\n- CMIP simulations launch faster, because `Field` is now mutable (CliMA/Oceananigans.jl#6747): on an H100, the coarse configuration takes 15 min through coupling step 12, down from 25 min. (CI only gains about 1.5 min because it uses `-O0`).\n- Regridding on GPUs is now reproducible (JuliaGeo/ConservativeRegridding.jl#166).",
+    "changedFiles": 6,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-31T15:04:57Z",
+    "deletions": 24,
+    "labels": [
+      {
+        "color": "11e9ce",
+        "description": "",
+        "id": "LA_kwDOEn8xDc8AAAACrthO0w",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-31T17:04:32Z",
+    "number": 2302,
+    "title": "Update Oceananigans, ClimaSeaIce, and ConservativeRegridding"
+  }
+]

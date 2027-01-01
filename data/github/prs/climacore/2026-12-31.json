@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 75,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "Multiplying two `FieldMatrix`es throws an error when an entry of the product only depends on scaling entries (`UniformScaling` or `DiagonalMatrixRow`):\n\n```julia\nusing ClimaCore.MatrixFields, LinearAlgebra\nimport ClimaCore.MatrixFields: @name\nA = FieldMatrix((@name(a), @name(a)) => 2.0 * I)\nA .* A # ERROR: Invalid FieldMatrix entry: (UniformScaling{Float64}(4.0),)\n```\n\nThe product of two scaling entries is wrapped in a `Tuple` so that it can be broadcasted with `Field`s, but it stayed wrapped when there was no `Field` in the sum. Now a sum of only scaling entries is evaluated directly, and the `Tuple` is only added in a sum that also has `Field`s.\n\nThe new unit tests cover single products, sums of products, and sums that also have `Field`s. The first two fail without this fix.\n\nThis issue was discovered and patched by Claude, which also drafted this PR description.\n\n- [x] Code follows the [style guidelines](https://clima.github.io/ClimateMachine.jl/latest/DevDocs/CodeStyle/) OR N/A.\n- [x] Unit tests are included OR N/A.\n- [x] Code is exercised in an integration test OR N/A.\n- [x] Documentation has been added/updated OR N/A.\n",
+    "changedFiles": 3,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-25T00:53:24Z",
+    "deletions": 6,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-31T21:41:24Z",
+    "number": 2766,
+    "title": "Fix FieldMatrix products of scaling entries"
+  }
+]

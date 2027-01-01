@@ -1,0 +1,95 @@
+[
+  {
+    "additions": 1,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-30T23:57:58Z",
+    "deletions": 1,
+    "labels": [],
+    "mergedAt": "2026-12-31T00:52:50Z",
+    "number": 6911,
+    "title": "Bump version to 0.121.1"
+  },
+  {
+    "additions": 370,
+    "author": {
+      "id": "U_kgDODjnWpA",
+      "is_bot": false,
+      "login": "aklocker42",
+      "name": "Andreas Klocker"
+    },
+    "body": "This extends the barotropic `target_transport` of `GravityWaveRadiation` boundary conditions in two ways:\n\n**Time-dependent targets.** `target_transport` may now be one of:\n- a number, as before;\n- a `TransportTimeSeries(times, values)`, piecewise linear in model time and held constant outside its range;\n- a `NetInflow`, whose `transport` may itself be a number, a `TransportTimeSeries`, a callable of time, or a `Ref`;\n- a callable of the grid that returns one of these, or a callable of the model time, e.g. `grid -> (t -> Q\u2080 * sin(\u03c9 * t))`.\n\nA bare `t -> Q(t)` does not work, because the callable is first called with the grid.\n\nTargets are evaluated on the host once per barotropic step, so device kernels never see them (`Adapt` drops them). The evaluation time is the midpoint `t\u207f + \u0394t / 2` of the interval the step advances. This makes the transport through the face over the step second-order accurate; evaluating at `t\u207f` would lag the target by one step.\n- For QAB2 the midpoint is `clock.time + \u0394t / 2`.\n- For split Runge\u2013Kutta, every stage advances from `t\u207f`, but from stage 2 on the clock already sits at the previous stage time. The midpoint is therefore taken relative to `t\u207f`.\n\nThe `TransportTimeSeries` constructor throws an `ArgumentError` if there are fewer than two times, if the lengths don't match, or if the times are not strictly increasing.\n\n**Distributed grids.** Previously `validate_free_surface_boundary_conditions` threw on a `DistributedGrid`. Now each rank integrates its part of a targeted face, one `all_reduce` per pin sums the integrals and wet lengths over all ranks, and every rank on that side applies the same uniform shift to its face columns, including the halo columns it shares with neighbouring ranks. Ranks without a physical boundary still join the reduction. The `(\u0168, \u1e7c)` pin is applied at the end of `step_free_surface!`, after their halo exchange completes.\n\n**Fix: completing an asynchronous halo exchange twice.** With `synchronized_communication = false`, `synchronize_communication!(::DistributedField)` unpacked the receive buffers on every call. The split-explicit free surface completes the exchange of `U, V` more than once per step (`wait_free_surface_communication!`, `compute_hydrostatic_free_surface_buffers`), so the second call overwrote halos modified since the first with stale values. Here that undid the shift of the face halo columns, and the distributed result drifted from serial whenever a targeted side spanned several ranks (max |\u0394U| \u2248 9e-4 against max |U| \u2248 1.3e-2 after 10 steps). `CommunicationState` now records whether an asynchronous fill is waiting to be unpacked. Unpacking clears the record, and so does a new fill, which supersedes the old exchange. This matches what the NCCL extension already does with its `pending_unpacks` queue. The change applies to every distributed field, not just the free surface: completing the same fill a second time now leaves its halos untouched.\n\n### Tests\n- `test/hydrostatic_free_surface/open_boundary_conditions.jl`:\n  - The face transport follows a `TransportTimeSeries` target: after a step it equals `series(t \u2212 \u0394t/2)`, for both QAB2 and SplitRK3.\n  - A callable target gives the same result.\n  - A constant series is bitwise equal to the number target.\n  - A `NetInflow(TransportTimeSeries)` follows the series at the midpoint.\n  - The `TransportTimeSeries` constructor rejects a single time, repeated times, decreasing times and mismatched lengths.\n- `test/mpi/split_explicit_boundaries.jl`: new \"Distributed targeted barotropic transport\" testset. It compares distributed against serial for `Partition(4)`, `Partition(1, 4)` and `Partition(2, 2)`, with targets on all four sides (one time-dependent), under asynchronous communication.\n\nResults (GPU, 4 ranks):\n- \"Distributed targeted barotropic transport\": 18/18 on every rank\n- `open_boundary_conditions.jl` 26/26, `free_surface_forcing.jl` 18/18, ExplicitImports 5/5\n- The other distributed split-explicit testsets pass; the `Partition(2, 2)` rotating case fails here as it does on `main` (fixed in #6605).\n\n### Cost\nStep time with and without targets on 4 GPUs (`Partition(2, 2)`, 1024\u00d71024\u00d720, 30 substeps, QAB2, median of 3 \u00d7 100 steps), with targets on all four sides (one time-dependent):\n\n| MPI | no targets | targets | overhead |\n|---|---|---|---|\n| GPU-aware | 17.18 ms | 18.84 ms | +1.66 ms (9.7 %) |\n| host-staged | 18.22 ms | 18.76 ms | +0.54 ms (3.0 %) |\n\nA single `all_reduce!` of the 10-element pin buffer takes ~40 \u03bcs in both modes. These are single runs per configuration.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 13,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-10-22T08:11:55Z",
+    "deletions": 166,
+    "labels": [
+      {
+        "color": "22d123",
+        "description": "Select this label to run the Distributed Buildkite tests",
+        "id": "LA_kwDOCRy_aM8AAAACrtl4lA",
+        "name": "Launch Distributed Buildkite"
+      }
+    ],
+    "mergedAt": "2026-12-31T08:59:43Z",
+    "number": 6307,
+    "title": "Time-dependent and distributed `target_transport` for `GravityWaveRadiation`"
+  },
+  {
+    "additions": 6,
+    "author": {
+      "id": "MDQ6VXNlcjUzNTA4NzYz",
+      "is_bot": false,
+      "login": "hgpeterson",
+      "name": "Henry Peterson"
+    },
+    "body": "`ZarrWriter` can fail when its ranks are on different nodes. Every rank checks whether the store exists before rank 0 creates it, and a network filesystem can keep telling the other nodes that it doesn't (for about 28 s on Resnick's `/resnick/scratch`). Now only rank 0 checks, and it shares the answer.\n\nThis is why the distributed CPU tests failed on `main` in builds [16526](https://buildkite.com/clima/oceananigans-distributed/builds/16526) and [16527](https://buildkite.com/clima/oceananigans-distributed/builds/16527), which both ran on two nodes.\n",
+    "changedFiles": 2,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-31T04:31:06Z",
+    "deletions": 2,
+    "labels": [],
+    "mergedAt": "2026-12-31T12:20:48Z",
+    "number": 6915,
+    "title": "Fix `ZarrWriter` on more than one node"
+  },
+  {
+    "additions": 218,
+    "author": {
+      "id": "U_kgDOCzaF3w",
+      "is_bot": false,
+      "login": "dkytezab",
+      "name": ""
+    },
+    "body": "Closes #6667.\n\nAdds `compute_advective_tracer_fluxes!(fluxes, grid, advection, U, c)`, which writes the three advective fluxes of a tracer through every cell face once, and `div_Uc(i, j, k, grid, fluxes)`, their divergence. No model uses them: this is the building block and its test, for discussion of where to use it.\n\n`fluxes = (; x, y, z)` are three face fields that the caller allocates and keeps, for instance with `advective_tracer_flux_fields(grid)`. Nothing held such fields before: `div_Uc(i, j, k, grid, advection, U, c)` computes the fluxes through both faces of each cell in place.\n\n`WENO` with `bounds` is covered. Its `div_Uc` is a difference of face fluxes built from the reconstructions rescaled by the `reconstruction_limiter`, or from the fractions of a `FluxLimiter`, and `compute_advective_tracer_fluxes!` stores those same fluxes. As for `div_Uc`, the limiters have to be refreshed first (`update_bounds_preserving_limiter!`, `update_flux_limiter!`). With `AdaptiveVerticallyImplicitDiscretization` the fluxes are the explicit part, as in `div_Uc`.\n\n## Tests\n\n`test/unit/advective_tracer_fluxes.jl` compares the result with `div_Uc(i, j, k, grid, advection, U, c)` on random fields over five topologies (periodic, bounded, mixed, two with `Flat` directions):\n\n- `Centered` 2 and 4, `UpwindBiased` 3 and 5, `WENO` 5 and 9, `WENO` 5 with adaptive implicit vertical advection, a `FluxFormAdvection` mix\n- `WENO(order=5, bounds=...)` with a fixed weight, an adaptive weight, a flux limiter, and both, for tracers within the bounds, at the bounds in two thirds of the cells, and outside them; the test also checks that the limiter is active\n- the same four with `AdaptiveVerticallyImplicitDiscretization` in `Float32`\n- `Centered`, `WENO` and the four bounded schemes on an immersed boundary grid\n\n267 tests pass on the CPU (Julia 1.12.6, Apple silicon) and on GPUs (A100 and T4).\n\nThe two paths agree to rounding but not always bitwise: the reconstructions use `@muladd`, and the compiler fuses them differently in the two kernels. The test allows `16 eps` of the largest divergence. On an A100 in `Float32` (256\u00d7256\u00d764, random fields, divergence rms about 100) the bounded schemes were bitwise identical, and `WENO(order=5)` differed by at most 3.1e-5, with mean difference 2.0e-10 and rms difference 1.2e-6. On the CPU in `Float64` the largest difference was 3.6e-15 for a divergence rms of 6.\n\n## Timing\n\nOne evaluation of the divergence of one tracer on an A100, `Float32`, 256\u00d7256\u00d764, periodic-periodic-bounded, minimum of 200, in ms. \"Once per face\" is `compute_advective_tracer_fluxes!` plus a kernel that takes `div_Uc(i, j, k, grid, fluxes)`.\n\n| scheme | both faces per cell | once per face | ratio |\n|---|---|---|---|\n| `Centered(order=2)` | 0.067 | 0.159 | 0.42 |\n| `WENO(order=5)` | 0.199 | 0.196 | 1.02 |\n| `WENO(order=9)` | 0.406 | 0.293 | 1.38 |\n| `WENO(order=5, bounds=(0, 1))` | 0.368 | 0.246 | 1.50 |\n| same, adaptive weight | 0.368 | 0.245 | 1.50 |\n| same, `AdaptiveVerticallyImplicitDiscretization` | 0.388 | 0.253 | 1.53 |\n| same, flux limiter | 0.156 | 0.194 | 0.80 |\n\nSo on a GPU this pays for bounds-preserving WENO and for high order, not for `WENO(order=5)` without bounds, and it costs for cheap schemes, where writing and reading three more fields dominates. With a flux limiter `div_Uc` already reads cached fluxes, so there is nothing to save. The Reactant measurements that motivated this are in #6667.\n\n## Not covered\n\nMomentum advection. `FluxFormAdvection` ignores the `bounds` of its components here because `div_Uc` does too. The implicit part of adaptive implicit vertical advection is not a flux and is solved separately, as before.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n",
+    "changedFiles": 5,
+    "closingIssuesReferences": [
+      {
+        "id": "I_kwDOCRy_aM8AAAABmK5MiQ",
+        "number": 6667,
+        "repository": {
+          "id": "MDEwOlJlcG9zaXRvcnkxNTI4Nzg5NTI=",
+          "name": "Oceananigans.jl",
+          "owner": {
+            "id": "MDEyOk9yZ2FuaXphdGlvbjQzMTYxMTg4",
+            "login": "CliMA"
+          }
+        },
+        "url": "https://github.com/CliMA/Oceananigans.jl/issues/6667"
+      }
+    ],
+    "createdAt": "2026-12-07T21:27:41Z",
+    "deletions": 25,
+    "labels": [],
+    "mergedAt": "2026-12-31T17:34:14Z",
+    "number": 6668,
+    "title": "Compute advective tracer fluxes once per face (opt-in)"
+  }
+]
