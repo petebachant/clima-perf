@@ -1,0 +1,27 @@
+[
+  {
+    "additions": 53,
+    "author": {
+      "id": "MDQ6VXNlcjQ1MjQzMjM2",
+      "is_bot": false,
+      "login": "haakon-e",
+      "name": "Haakon Ludvig Langeland Ervik"
+    },
+    "body": "This PR adds a GPU test for finite difference operators whose boundary value is a level of a field instead of a constant:\n\n```julia\nbelow = Operators.BottomBiasedF2C(bottom = Operators.SetValue(Fields.level(x, 1 + Fields.half)))\nabove = Operators.TopBiasedF2C(top = Operators.SetValue(Fields.level(x, top_level)))\n@. (below(x) + above(x)) / 2\n```\n\nCliMA/ClimaAtmos.jl#5090 uses this form to replace the value at a boundary face with the value at the adjacent interior face. The existing GPU tests of the operators impose a field only in a single column or with the same value in every column, so they cannot detect a boundary value that is read from the wrong column. \n\nThe new test in `test/Operators/gpu_edge_cases.jl` uses a vector field and a tensor field that vary between columns, and compares the result on the GPU with the CPU. The test passes on an NVIDIA A100 GPU for `Float32` and `Float64`.\n",
+    "changedFiles": 1,
+    "closingIssuesReferences": [],
+    "createdAt": "2026-12-30T21:11:55Z",
+    "deletions": 0,
+    "labels": [
+      {
+        "color": "0cb314",
+        "description": "",
+        "id": "LA_kwDOFT2Pms8AAAACsi7Kkg",
+        "name": "Launch Buildkite"
+      }
+    ],
+    "mergedAt": "2027-01-01T08:31:39Z",
+    "number": 2767,
+    "title": "test: use levels of fields as boundary values in the GPU operator tests"
+  }
+]
